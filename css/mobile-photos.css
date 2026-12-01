@@ -1,0 +1,485 @@
+/* Mobile & tablet layer — photos. Applies below 1024px; desktop (>= 1024px) must stay pixel-identical.
+   Loaded after the runtime <style> injected by portfolio.jsx, so equal-specificity rules win here.
+   Inline style={{}} props still beat this file: move them to classes or use !important sparingly.
+
+   Below 1024px PhotographyView renders PhotoMobileGallery (.photo-m): a horizontal camera carousel,
+   then a vertical "roll" of photos that develop in as they scroll into view, an end-of-roll card,
+   a floating camera switcher and a touch lightbox (.photo-lightbox--m). */
+
+@media (max-width: 1023px) {
+
+  /* ---------- edit mode is a desktop authoring tool ---------- */
+  .photo-mode-toggle,
+  .photo-editor-panel,
+  .photo-editor-toggle { display: none !important; }
+  .photo-eye-cursor { display: none !important; }
+
+  /* ---------- page ---------- */
+  .photo-m {
+    --pm-gap: clamp(10px, 2.8vw, 16px);          /* between photos of the same cluster */
+    --pm-group-gap: clamp(36px, 10vw, 64px);     /* between desktop groups */
+    --pm-cap-h: 78svh;                           /* tallest a single frame may get */
+    --pm-radius: var(--photo-frame-radius, 4px);
+    padding: var(--m-page-top, 24px) var(--m-pad-x, 20px) calc(56px + 64px + var(--m-safe-bottom, 0px));
+    min-height: calc(100svh - var(--site-header-h, 56px));
+  }
+
+  /* ---------- camera carousel ---------- */
+  .photo-m__cameras {
+    margin: 0 calc(-1 * var(--m-pad-x, 20px));
+    padding: 0 0 clamp(20px, 6vw, 36px);
+    overflow: hidden;
+    overflow: clip;
+  }
+  .photo-camera-picker.photo-camera-picker--h {
+    --cam-w: min(54vw, 300px, 46svh);
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: clamp(10px, 3vw, 18px);
+  }
+  .photo-camera-picker--h .photo-camera-picker__stage {
+    --drag: 0px;
+    position: relative;
+    width: 100%;
+    height: calc(var(--cam-w) * 0.6);
+    touch-action: pan-y;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+  .photo-camera-picker--h .photo-camera-picker__item {
+    transform: translate(calc(-50% + var(--d) * var(--cam-w) * 0.86 + var(--drag)), -50%) scale(var(--s));
+    transition: transform .5s var(--m-ease, cubic-bezier(.2, .7, .2, 1)), opacity .35s ease;
+  }
+  .photo-camera-picker--h .photo-camera-picker__stage.is-dragging .photo-camera-picker__item { transition: none; }
+  .photo-camera-picker--h .photo-camera-picker__btn { -webkit-touch-callout: none; }
+  .photo-camera-picker--h .photo-camera-picker__btn img {
+    max-height: calc(var(--cam-w) * 0.6);
+    width: 100%;
+    filter: drop-shadow(0 10px 18px rgba(0, 0, 0, .12));
+  }
+  .photo-camera-picker--h .photo-camera-picker__item:not(.is-active) .photo-camera-picker__btn img { filter: none; }
+
+  .photo-camera-picker__bar {
+    display: grid;
+    grid-template-columns: 44px minmax(0, 1fr) 44px;
+    align-items: center;
+    gap: 8px;
+    padding: 0 var(--m-pad-x, 20px);
+    max-width: 520px;
+    width: 100%;
+    margin: 0 auto;
+    box-sizing: border-box;
+  }
+  .photo-camera-picker--h .photo-camera-arrow {
+    width: 44px;
+    height: 44px;
+  }
+  .photo-camera-picker--h .photo-camera-arrow svg { transform: rotate(-90deg); width: 16px; height: 16px; }
+  .photo-camera-picker--h .photo-camera-arrow:disabled { opacity: .35; }
+  .photo-camera-picker__label {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    text-align: center;
+    min-width: 0;
+  }
+  .photo-camera-picker__name {
+    font-family: var(--font-display);
+    font-weight: 600;
+    font-size: clamp(1rem, 4.4vw, 1.2rem);
+    line-height: 1.2;
+    letter-spacing: -0.01em;
+    color: var(--ink);
+    white-space: nowrap;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    animation: pmFadeUp .45s var(--m-ease, cubic-bezier(.2, .7, .2, 1)) both;
+  }
+  .photo-camera-picker__meta {
+    font-family: var(--font-meta);
+    font-size: 12px;
+    letter-spacing: var(--meta-tracking);
+    text-transform: var(--meta-transform);
+    color: var(--ink-3);
+    font-variant-numeric: tabular-nums;
+  }
+  @keyframes pmFadeUp {
+    from { opacity: 0; transform: translateY(6px); }
+    to { opacity: 1; transform: none; }
+  }
+
+  /* ---------- the roll ---------- */
+  .photo-m__roll.photo-strip-set {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--pm-gap);
+  }
+  /* camera switch keeps the desktop's out/in feel, sideways like the carousel */
+  .photo-m__roll.photo-strip-set--out {
+    opacity: 0;
+    transform: translateX(calc(var(--dir) * -36px));
+    transition: transform .26s cubic-bezier(.4, 0, 1, 1), opacity .22s ease;
+  }
+  .photo-m__roll.photo-strip-set--in { animation: pmSetIn .52s var(--m-ease, cubic-bezier(.2, .7, .2, 1)) both; }
+  @keyframes pmSetIn {
+    from { opacity: 0; transform: translateX(calc(var(--dir) * 36px)); }
+    to { opacity: 1; transform: none; }
+  }
+
+  .photo-m__row {
+    display: flex;
+    gap: var(--pm-gap);
+    width: 100%;
+    /* rows never get taller than --pm-cap-h: narrower, centred instead */
+    max-width: calc(var(--pm-cap-h) * var(--sum) + (var(--n) - 1) * var(--pm-gap));
+    margin: 0 auto;
+  }
+  .photo-m__row--group { margin-top: calc(var(--pm-group-gap) - var(--pm-gap)); }
+  /* two-up layouts: an odd last photo closes the roll, but never towers over the pairs */
+  .photo-m__row--solo {
+    --pm-cap-h: min(60svh, calc((100vw - 2 * var(--m-pad-x, 20px)) / 1.6));
+    margin-top: calc(var(--pm-group-gap) - var(--pm-gap));
+  }
+
+  .photo-m__frame {
+    appearance: none;
+    border: 0;
+    padding: 0;
+    margin: 0;
+    background: none;
+    display: block;
+    /* width share of the row ∝ aspect ratio → every photo in a row has the same height */
+    flex: 0 0 auto;
+    width: calc((100% - (var(--n) - 1) * var(--pm-gap)) * var(--ar) / var(--sum));
+    height: auto;
+    align-self: flex-start;
+    aspect-ratio: var(--ar);
+    border-radius: var(--pm-radius);
+    box-shadow: var(--m-shadow-card, 0 1px 2px rgba(0, 0, 0, .06), 0 10px 28px rgba(0, 0, 0, .1));
+    cursor: pointer;
+    -webkit-touch-callout: none;
+    transition: transform .25s var(--m-ease, ease);
+  }
+  .photo-m .photo-m__frame.is-in:active { transform: scale(.985); transition-duration: .15s; }
+  .photo-m__frame:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+  .photo-m__media {
+    display: block;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    border-radius: inherit;
+    background: var(--surface);
+    position: relative;
+  }
+  /* "develop" veil: a washed-out paper tone over the print that fades away (opacity only — cheap) */
+  .photo-m__media::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: rgb(238, 234, 226);
+    opacity: .55;
+    pointer-events: none;
+    transition: opacity 1.3s ease .15s;
+  }
+  .photo-m .is-in .photo-m__media::after { opacity: 0; }
+  .photo-m__media img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    opacity: 0;
+    transition: opacity .5s ease;
+  }
+  .photo-m__media img.is-loaded { opacity: 1; }
+
+  /* in-view reveal: rises in and "develops" from a washed-out print */
+  .photo-m [data-reveal] {
+    opacity: 0;
+    transform: translateY(var(--m-reveal-y, 24px));
+    transition:
+      opacity var(--m-reveal-dur, .8s) var(--m-ease, ease),
+      transform var(--m-reveal-dur, .8s) var(--m-ease, ease);
+  }
+  .photo-m [data-reveal].is-in { opacity: 1; transform: none; }
+  .photo-m__row [data-reveal]:nth-child(2) { transition-delay: .08s; }
+  .photo-m__row [data-reveal]:nth-child(2) .photo-m__media::after { transition-delay: .23s; }
+
+  .photo-m__empty { margin: 48px 0; text-align: center; color: var(--ink-3); }
+
+  /* ---------- end of roll ---------- */
+  .photo-m__next {
+    appearance: none;
+    border: 0;
+    border-top: 1px solid var(--line);
+    background: none;
+    color: var(--ink);
+    margin-top: var(--pm-group-gap);
+    padding: clamp(28px, 8vw, 44px) 0 8px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+    cursor: pointer;
+    font: inherit;
+  }
+  .photo-m__next img { width: min(42vw, 200px); height: auto; display: block; transition: transform .35s var(--m-ease, ease); }
+  .photo-m__next:active img { transform: scale(.96); }
+  .photo-m__next-meta {
+    font-family: var(--font-meta);
+    font-size: 12px;
+    letter-spacing: var(--meta-tracking);
+    text-transform: var(--meta-transform);
+    color: var(--ink-3);
+  }
+  .photo-m__next-name {
+    font-family: var(--font-display);
+    font-weight: 600;
+    font-size: clamp(1rem, 4.4vw, 1.2rem);
+    letter-spacing: -0.01em;
+  }
+  .photo-m__next-name span { color: var(--accent); }
+
+  /* ---------- floating camera switcher ---------- */
+  .photo-m__switch {
+    position: fixed;
+    left: 50%;
+    bottom: calc(14px + var(--m-safe-bottom, 0px));
+    z-index: 50;
+    display: flex;
+    gap: 2px;
+    padding: 3px;
+    max-width: calc(100vw - 2 * var(--m-pad-x, 20px));
+    border-radius: 999px;
+    background: rgba(250, 249, 247, .9);
+    border: .5px solid rgba(0, 0, 0, .1);
+    -webkit-backdrop-filter: blur(24px) saturate(160%);
+    backdrop-filter: blur(24px) saturate(160%);
+    box-shadow: 0 6px 24px rgba(0, 0, 0, .14);
+    transform: translate(-50%, calc(100% + 24px));
+    opacity: 0;
+    pointer-events: none;
+    transition: transform .45s var(--m-ease, ease), opacity .3s ease;
+  }
+  .photo-m__switch.is-visible { transform: translate(-50%, 0); opacity: 1; pointer-events: auto; }
+  .photo-m__switch-btn {
+    appearance: none;
+    border: 0;
+    background: transparent;
+    position: relative;
+    min-height: var(--m-pill-h, 44px);
+    padding: 0 var(--m-pill-px, 18px);
+    border-radius: var(--m-radius-pill, 999px);
+    font: 500 var(--m-pill-font, 14px)/1 var(--font-body);
+    letter-spacing: .01em;
+    color: rgba(41, 38, 27, .5);
+    white-space: nowrap;
+    cursor: pointer;
+    transition: background .2s ease, color .2s ease, box-shadow .2s ease;
+  }
+  .photo-m__switch-btn.is-active { background: #fff; color: #29261b; box-shadow: 0 1px 4px rgba(0, 0, 0, .1); }
+  /* orange indicator, like the header's active tab */
+  .photo-m__switch-btn::after {
+    content: "";
+    position: absolute;
+    left: 50%;
+    bottom: 7px;
+    width: 16px;
+    height: 2px;
+    margin-left: -8px;
+    border-radius: 2px;
+    background: var(--accent);
+    transform: scaleX(0);
+    transition: transform .3s var(--m-ease, ease);
+  }
+  .photo-m__switch-btn.is-active::after { transform: scaleX(1); }
+
+  @media (prefers-reduced-motion: reduce) {
+    .photo-m [data-reveal] { opacity: 1; transform: none; transition: none; }
+    .photo-m__media::after { display: none; }
+    .photo-m__roll.photo-strip-set--out,
+    .photo-m__roll.photo-strip-set--in { animation: none; transition: none; opacity: 1; transform: none; }
+    .photo-camera-picker__name { animation: none; }
+    .photo-m__switch { transition: opacity .2s ease; }
+    .photo-lightbox--m .photo-lightbox__img.is-from-next,
+    .photo-lightbox--m .photo-lightbox__img.is-from-prev { animation: none; }
+  }
+}
+
+/* Phone / tablet landscape: short viewport — overlay the lightbox controls instead of bars */
+@media (max-width: 1023px) and (max-height: 520px) and (orientation: landscape) {
+  .photo-lightbox.photo-lightbox--m { --lb-bar: 10px; }
+  .photo-lightbox--m .photo-lightbox__nav {
+    top: 0;
+    bottom: 0;
+    padding-top: 0;
+    padding-bottom: 0;
+  }
+  .photo-lightbox--m .photo-lightbox__hint { display: none; }
+  .photo-lightbox--m .photo-lightbox__top { padding-top: calc(8px + var(--m-safe-top, 0px)); }
+  .photo-lightbox--m .photo-lightbox__stage {
+    padding-left: calc(64px + env(safe-area-inset-left, 0px));
+    padding-right: calc(64px + env(safe-area-inset-right, 0px));
+  }
+  .photo-m { --pm-cap-h: 86svh; padding-bottom: calc(24px + 52px + var(--m-safe-bottom, 0px)); }
+  .photo-m__row--solo { --pm-cap-h: 70svh; }
+
+  /* compact picker: camera carousel left, name + arrows right — photos start high on the first screen */
+  .photo-m__cameras { padding: 4px 0 14px; }
+  .photo-camera-picker.photo-camera-picker--h {
+    --cam-w: min(22vw, 190px, 34svh);
+    flex-direction: row;
+    align-items: center;
+    gap: 8px;
+    padding: 0 var(--m-pad-x, 20px);
+    box-sizing: border-box;
+  }
+  .photo-camera-picker--h .photo-camera-picker__stage {
+    flex: 0 0 calc(var(--cam-w) * 2.1);
+    width: auto;
+    overflow: hidden;
+    overflow: clip;
+    -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 18%, #000 82%, transparent 100%);
+    mask-image: linear-gradient(90deg, transparent 0, #000 18%, #000 82%, transparent 100%);
+  }
+  .photo-camera-picker__bar {
+    flex: 1 1 auto;
+    padding: 0;
+    margin: 0;
+    max-width: 440px;
+  }
+  .photo-camera-picker__label { align-items: center; }
+  .photo-camera-picker__name { font-size: 15px; }
+  /* scaled-down neighbour camera: pad its button so the tap target stays >= 44px */
+  .photo-camera-picker--h .photo-camera-picker__item:not(.is-active) .photo-camera-picker__btn { padding: 12px 0; }
+
+  .photo-m__switch { bottom: calc(8px + var(--m-safe-bottom, 0px)); padding: 2px; }
+}
+
+/* ============ Touch lightbox (.photo-lightbox--m) ============
+   Rendered below 1024px and on touch screens >= 1024px (iPad); never with a mouse on desktop,
+   so these class-scoped rules sit outside the width query. */
+/* ---------- touch lightbox ---------- */
+.photo-lightbox.photo-lightbox--m {
+  --lb-fade: 1;
+  --lb-bar: 64px;
+  flex-direction: column;
+  justify-content: center;
+  background: rgba(8, 8, 8, var(--lb-fade));   /* opaque at rest; fades only while swiping down to close */
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  cursor: default;
+  touch-action: none;
+  overscroll-behavior: contain;
+  height: 100dvh;
+  transition: opacity .2s ease;
+}
+.photo-lightbox--m.is-closing { opacity: 0; }
+.photo-lightbox--m .photo-lightbox__top,
+.photo-lightbox--m .photo-lightbox__nav {
+  position: absolute;
+  left: 0;
+  right: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-left: calc(12px + env(safe-area-inset-left, 0px));
+  padding-right: calc(12px + env(safe-area-inset-right, 0px));
+  z-index: 2;
+  opacity: var(--lb-fade);
+  pointer-events: none;
+}
+.photo-lightbox--m .photo-lightbox__top { top: 0; padding-top: calc(10px + var(--m-safe-top, 0px)); }
+.photo-lightbox--m .photo-lightbox__nav { bottom: 0; padding-bottom: calc(10px + var(--m-safe-bottom, 0px)); }
+.photo-lightbox--m .photo-lightbox__count {
+  padding-left: 8px;
+  font-family: var(--font-meta);
+  font-size: 13px;
+  letter-spacing: .08em;
+  font-variant-numeric: tabular-nums;
+  color: rgba(255, 255, 255, .72);
+}
+.photo-lightbox--m .photo-lightbox__hint {
+  font-family: var(--font-meta);
+  font-size: 12px;
+  letter-spacing: .14em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, .6);
+  transition: opacity .4s ease;
+}
+.photo-lightbox--m .photo-lightbox__hint.is-hidden { opacity: 0; }
+.photo-lightbox--m .photo-lightbox__close,
+.photo-lightbox--m .photo-lightbox__arrow {
+  position: static;
+  appearance: none;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, .12);
+  color: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  pointer-events: auto;
+  transition: background .18s ease, opacity .18s ease;
+}
+.photo-lightbox--m .photo-lightbox__close:active,
+.photo-lightbox--m .photo-lightbox__arrow:active { background: rgba(255, 255, 255, .26); }
+.photo-lightbox--m .photo-lightbox__arrow:disabled { opacity: .25; }
+
+.photo-lightbox--m .photo-lightbox__stage {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  padding:
+    calc(var(--lb-bar) + var(--m-safe-top, 0px))
+    calc(10px + env(safe-area-inset-right, 0px))
+    calc(var(--lb-bar) + var(--m-safe-bottom, 0px))
+    calc(10px + env(safe-area-inset-left, 0px));
+  box-sizing: border-box;
+  will-change: transform;
+}
+.photo-lightbox--m .photo-lightbox__img {
+  max-width: 100%;
+  max-height: 100%;
+  border-radius: 2px;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, .5);
+  -webkit-touch-callout: none;
+  user-select: none;
+}
+.photo-lightbox--m .photo-lightbox__img.is-from-next { animation: pmLbFromNext .34s var(--m-ease, ease) both; }
+.photo-lightbox--m .photo-lightbox__img.is-from-prev { animation: pmLbFromPrev .34s var(--m-ease, ease) both; }
+@keyframes pmLbFromNext { from { opacity: .2; transform: translateX(60px); } to { opacity: 1; transform: none; } }
+@keyframes pmLbFromPrev { from { opacity: .2; transform: translateX(-60px); } to { opacity: 1; transform: none; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .photo-lightbox--m .photo-lightbox__img.is-from-next,
+  .photo-lightbox--m .photo-lightbox__img.is-from-prev { animation: none; }
+}
+
+/* The View/Edit pill (z 2147483645) must never sit above an open lightbox. */
+body:has(.photo-lightbox) .photo-mode-toggle { visibility: hidden; }
+
+/* ============ Touch screens >= 1024px (iPad landscape, iPad Pro portrait) ============
+   They keep the desktop gallery; make its controls finger-sized and drop the authoring toggle. */
+@media (min-width: 1024px) and (hover: none), (min-width: 1024px) and (pointer: coarse) {
+  .photo-mode-toggle,
+  .photo-editor-panel { display: none !important; }
+  .photo-camera-arrow { width: 44px; height: 44px; }
+  .photo-camera-picker__caption > * { font-size: 12.5px !important; }
+  .photography-view > nav { padding-top: 2px !important; padding-bottom: 2px !important; } /* keeps --photo-nav-h (48px) */
+  .photography-view .photo-nav-item {
+    min-height: 44px !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    padding: 0 8px !important;
+    font-size: 13px !important;
+  }
+}

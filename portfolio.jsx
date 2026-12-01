@@ -1,6 +1,48 @@
 const { useState, useEffect, useRef, useCallback, useMemo } = React;
 
 /* ============================================================
+   RESPONSIVE — shared breakpoints for the mobile/tablet layer.
+   Mobile layout: < 1024px (phones + tablets + phone landscape).
+   Styles live in css/mobile-*.css; use these hooks only where
+   behaviour (not just looks) has to change.
+   ============================================================ */
+const MQ_MOBILE = "(max-width: 1023px)";
+const MQ_PHONE = "(max-width: 767px)";
+const MQ_TOUCH = "(hover: none), (pointer: coarse)";
+
+function useMediaQuery(query) {
+  const get = () => typeof window !== "undefined" && !!window.matchMedia && window.matchMedia(query).matches;
+  const [matches, setMatches] = useState(get);
+  useEffect(() => {
+    if (!window.matchMedia) return;
+    const mql = window.matchMedia(query);
+    const onChange = () => setMatches(mql.matches);
+    onChange();
+    mql.addEventListener ? mql.addEventListener("change", onChange) : mql.addListener(onChange);
+    return () => {
+      mql.removeEventListener ? mql.removeEventListener("change", onChange) : mql.removeListener(onChange);
+    };
+  }, [query]);
+  return matches;
+}
+const useIsMobile = () => useMediaQuery(MQ_MOBILE);
+const useIsPhone = () => useMediaQuery(MQ_PHONE);
+const useIsTouch = () => useMediaQuery(MQ_TOUCH);
+
+/* Desktop Photography / About are single-viewport views that lock the page scroll.
+   On the mobile layer (< 1024px) those views are normal scrolling pages, so no lock.
+   App's page-transition cleanup mirrors this rule (no body lock when MQ_MOBILE matches). */
+function useDesktopViewScrollLock() {
+  const isMobile = useIsMobile();
+  useEffect(() => {
+    if (isMobile) return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => { document.body.style.overflow = prev; };
+  }, [isMobile]);
+}
+
+/* ============================================================
    TWEAKS
    ============================================================ */
 const TWEAK_DEFAULTS = /*EDITMODE-BEGIN*/{
@@ -319,6 +361,7 @@ function SiteHeader({ view, setView }) {
         flexWrap: "wrap"
       }}>
         <button
+          className="site-header__name"
           onClick={() => go("Projects")}
           style={{
             all: "unset", cursor: "pointer",
@@ -327,12 +370,14 @@ function SiteHeader({ view, setView }) {
           }}>
           Franco Galluzzo
         </button>
-        <nav style={{ display: "flex", gap: "clamp(18px, 3vw, 32px)", flexWrap: "wrap" }}>
+        <nav className="site-header__nav" style={{ display: "flex", gap: "clamp(18px, 3vw, 32px)", flexWrap: "wrap" }}>
           {NAV.map((item) => {
             const active = view === item;
             return (
               <button
                 key={item}
+                className={"site-header__link" + (active ? " is-active" : "")}
+                aria-current={active ? "page" : undefined}
                 onClick={() => go(item)}
                 style={{
                   all: "unset", cursor: "pointer",
@@ -469,20 +514,22 @@ function Hero({ layout, setView }) {
   return <LandingHero setView={setView} />;
 }
 
-function useFitWidthText(contentRef, containerRef, { minPx = 20, maxPxCap = 160, fillRatio = 0.98, viewportBottomPad = 0 } = {}) {
+function useFitWidthText(contentRef, containerRef, { minPx = 20, maxPxCap = 160, fillRatio = 0.98, viewportBottomPad = 0, widthPerPx = 5.5, maxVhRatio = 0, edgePad = 4, fineStep = 0 } = {}) {
   useEffect(() => {
     const content = contentRef.current;
     const box = containerRef.current;
     if (!content || !box) return;
 
     const fit = () => {
-      const limit = box.clientWidth * fillRatio - 4;
+      const limit = box.clientWidth * fillRatio - edgePad;
       if (limit < 8) return;
 
       const measuredWidth = () => Math.ceil(content.getBoundingClientRect().width);
       const viewportBottom = () =>
         (window.visualViewport?.height ?? window.innerHeight) - viewportBottomPad;
-      let hi = Math.min(maxPxCap, Math.max(minPx, Math.floor(limit / 5.5)));
+      let hi = Math.min(maxPxCap, Math.max(minPx, Math.floor(limit / widthPerPx)));
+      /* optional height cap (mobile): font-size <= ratio * visible viewport height */
+      if (maxVhRatio > 0) hi = Math.max(minPx, Math.min(hi, Math.floor(viewportBottom() * maxVhRatio)));
       let lo = minPx;
       let best = minPx;
 
@@ -500,6 +547,17 @@ function useFitWidthText(contentRef, containerRef, { minPx = 20, maxPxCap = 160,
       content.style.fontSize = `${best}px`;
       while (best > minPx && measuredWidth() > limit) {
         best -= 1;
+        content.style.fontSize = `${best}px`;
+      }
+
+      /* optional sub-pixel refinement so the text lands right on the edge (mobile) */
+      if (fineStep > 0 && best < hi + 1) {
+        let f = best;
+        for (let n = 0; n < Math.ceil(1 / fineStep); n++) {
+          content.style.fontSize = `${f + fineStep}px`;
+          if (measuredWidth() <= limit) f += fineStep; else break;
+        }
+        best = f;
         content.style.fontSize = `${best}px`;
       }
 
@@ -521,6 +579,9 @@ function useFitWidthText(contentRef, containerRef, { minPx = 20, maxPxCap = 160,
     window.addEventListener("resize", scheduleFit);
     window.visualViewport?.addEventListener("resize", scheduleFit);
     window.visualViewport?.addEventListener("scroll", scheduleFit);
+    /* a fit that ran mid entrance/weight-wave (mobile) is re-done once the last letter settles */
+    const onAnimEnd = (e) => { if (e.target === content.lastElementChild) scheduleFit(); };
+    content.addEventListener("animationend", onAnimEnd);
     scheduleFit();
     let cancelled = false;
     document.fonts?.ready?.then(() => {
@@ -529,28 +590,53 @@ function useFitWidthText(contentRef, containerRef, { minPx = 20, maxPxCap = 160,
     return () => {
       cancelled = true;
       ro.disconnect();
+      content.removeEventListener("animationend", onAnimEnd);
       window.removeEventListener("resize", scheduleFit);
       window.visualViewport?.removeEventListener("resize", scheduleFit);
       window.visualViewport?.removeEventListener("scroll", scheduleFit);
       content.style.fontSize = "";
     };
-  }, [contentRef, containerRef, minPx, maxPxCap, fillRatio, viewportBottomPad]);
+  }, [contentRef, containerRef, minPx, maxPxCap, fillRatio, viewportBottomPad, widthPerPx, maxVhRatio, edgePad, fineStep]);
 }
 
 function HoverWeightName({ text, style, elRef }) {
+  /* Touch equivalent of the hover weight: pressing or dragging a finger across the
+     letters bolds each one it touches, then lets it relax (mirrors desktop :hover). */
+  const isTouch = useIsTouch();
+  const timersRef = useRef(new Map());
+  useEffect(() => () => {
+    timersRef.current.forEach((t) => clearTimeout(t));
+    timersRef.current.clear();
+  }, []);
+  const pressAt = (e) => {
+    if (e.pointerType === "mouse") return;
+    const hit = document.elementFromPoint(e.clientX, e.clientY);
+    const ch = hit && hit.closest && hit.closest(".name-display__char");
+    if (!ch) return;
+    ch.classList.add("is-pressed");
+    const timers = timersRef.current;
+    clearTimeout(timers.get(ch));
+    timers.set(ch, setTimeout(() => {
+      ch.classList.remove("is-pressed");
+      timers.delete(ch);
+    }, 520));
+  };
+  const touchProps = isTouch ? { onPointerDown: pressAt, onPointerMove: pressAt } : null;
+  let charIndex = 0;
   return (
     <div
       ref={elRef}
       className="name-display"
       aria-label={text}
-      style={style}>
+      style={style}
+      {...touchProps}>
       {text.split("").map((char, i) =>
       char === " " ?
       <span key={i} className="name-display__space" aria-hidden="true">
             &nbsp;
           </span> :
 
-      <span key={i} className="name-display__char" aria-hidden="true">
+      <span key={i} className="name-display__char" aria-hidden="true" style={{ "--i": charIndex++ }}>
             {char}
           </span>
 
@@ -585,6 +671,9 @@ function BigLink({ label, onClick, cursor }) {
 function MiniLineGraph({ onGameStart }) {
   const svgRef  = useRef(null);
   const pathRef = useRef(null);
+  /* mobile: a faint full "track" under the travelling worm, drawn in once on load */
+  const trackRef = useRef(null);
+  const showTrack = useIsMobile();
   const [hovered, setHovered] = useState(false);
   const interactive = typeof onGameStart === "function";
 
@@ -631,8 +720,22 @@ function MiniLineGraph({ onGameStart }) {
       path.setAttribute("d", d);
 
       const len = Math.ceil(path.getTotalLength());
+      const track = trackRef.current;
+      if (track) {
+        track.setAttribute("d", d);
+        if (!track.dataset.drawn && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+          track.dataset.drawn = "1";
+          track.style.strokeDasharray = `${len}`;
+          track.animate(
+            [{ strokeDashoffset: len }, { strokeDashoffset: 0 }],
+            { duration: 1600, delay: 250, easing: "cubic-bezier(.45,0,.2,1)", fill: "backwards" }
+          );
+        } else if (track.dataset.drawn) {
+          track.style.strokeDasharray = `${len}`;
+        }
+      }
       /* fixed visible segment (~9% of path) — gap hides the rest so only one “worm” shows */
-      const seg = Math.max(6, Math.round(len * 0.095));
+      const seg = Math.max(6, Math.round(len * (track ? 0.16 : 0.095)));
       path.style.strokeDasharray = `${seg} ${len - seg}`;
 
       if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
@@ -662,20 +765,31 @@ function MiniLineGraph({ onGameStart }) {
       ro.disconnect();
       if (currentAnim) currentAnim.cancel();
     };
-  }, []);
+  }, [showTrack]);
 
   const svg = (
     <svg
       ref={svgRef}
       width="100%" height="100%"
       aria-hidden="true"
-      style={{ display: "block" }}
+      style={showTrack ? { display: "block", overflow: "visible" } : { display: "block" }}
     >
+      {showTrack &&
+        <path
+          ref={trackRef}
+          className="mini-line-graph__track"
+          fill="none"
+          stroke="var(--accent)"
+          strokeOpacity={0.34}
+          strokeWidth={2}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />}
       <path
         ref={pathRef}
         fill="none"
         stroke="var(--accent)"
-        strokeWidth={3.5}
+        strokeWidth={showTrack ? 4.5 : 3.5}
         strokeLinecap="round"
         strokeLinejoin="round"
       />
@@ -1273,7 +1387,24 @@ function LandingHero({ setView }) {
   const graphRef = useRef(null);
   const [gamePhase, setGamePhase] = useState("idle"); /* idle | zooming | playing */
   const [graphRect, setGraphRect] = useState(null);
-  useFitWidthText(nameRef, shellRef, {
+  const nameFitRef = useRef(null);
+  const isMobile = useIsMobile();
+  const isTouch = useIsTouch();
+  /* portrait phones/tablets: the name stacks on two lines (FRANCO / GALLUZZO), poster-style */
+  const nameStacked = useMediaQuery("(max-width: 1023px) and (orientation: portrait)");
+  useFitWidthText(nameRef, isMobile ? nameFitRef : shellRef, isMobile ? {
+    minPx: 24,
+    maxPxCap: 220,
+    fillRatio: 1,
+    /* the name is in flow at the bottom of the 100svh hero, so cap it by height instead of
+       measuring its bottom (which the view-fade translate would skew) */
+    viewportBottomPad: 0,
+    widthPerPx: nameStacked ? 3.4 : 5.5,
+    maxVhRatio: nameStacked ? 0.14 : 0.3,
+    /* land within ~2px of the gutter; the wave/press bold is width-compensated in CSS */
+    edgePad: 1,
+    fineStep: 0.125
+  } : {
     minPx: 24,
     maxPxCap: 160,
     fillRatio: 0.92,
@@ -1298,13 +1429,13 @@ function LandingHero({ setView }) {
     setGraphRect(null);
   };
   return (
-    <section className="landing-hero" style={{
+    <section className={"landing-hero" + (nameStacked ? " landing-hero--stacked" : "")} style={{
       height: "100svh",
       minHeight: "100svh",
       display: "flex", flexDirection: "column",
       position: "relative", overflow: "hidden"
     }}>
-      <NavCursor />
+      {!isTouch && <NavCursor />}
       <div ref={shellRef} className="landing-hero__shell">
         <div className="landing-hero__inner">
         <div className="landing-top" style={{
@@ -1370,7 +1501,7 @@ function LandingHero({ setView }) {
           </div>
         </div>
 
-        <div className="landing-hero__name-fit">
+        <div ref={nameFitRef} className="landing-hero__name-fit">
           <HoverWeightName
             elRef={nameRef}
             text="Franco Galluzzo"
@@ -1394,6 +1525,41 @@ function LandingHero({ setView }) {
 /* ============================================================
    PROJECTS
    ============================================================ */
+/* Mobile (< 1024px) image swap: light WebP copies baked by scripts/bake-project-web.mjs
+   (assets/<dir>/<name>.png -> assets/<dir>/web/<name>.webp). Desktop keeps the original files. */
+const encodeAssetPath = (src) =>
+src.split("/").map((part, i, arr) => i < arr.length - 1 ? part : encodeURIComponent(part)).join("/");
+const projectWebSrc = (src) => {
+  if (!src) return src;
+  const cut = src.lastIndexOf("/");
+  return `${src.slice(0, cut)}/web/${src.slice(cut + 1).replace(/\.[^.]+$/, "")}.webp`;
+};
+
+/* Mobile-only in-view reveal: adds .is-in to every .m-reveal inside rootRef once it scrolls into view.
+   Styling lives in css/mobile-projects.css (scoped below 1024px). */
+function useProjectReveal(rootRef, enabled, deps = []) {
+  useEffect(() => {
+    const root = rootRef.current;
+    if (!enabled || !root) return;
+    const items = Array.from(root.querySelectorAll(".m-reveal:not(.is-in)"));
+    if (!items.length) return;
+    if (typeof IntersectionObserver === "undefined") {
+      items.forEach((el) => el.classList.add("is-in"));
+      return;
+    }
+    const io = new IntersectionObserver((entries) => {
+      entries.forEach((entry) => {
+        if (entry.isIntersecting) {
+          entry.target.classList.add("is-in");
+          io.unobserve(entry.target);
+        }
+      });
+    }, { rootMargin: "0px 0px -8% 0px", threshold: 0.12 });
+    items.forEach((el) => io.observe(el));
+    return () => io.disconnect();
+  }, [enabled, ...deps]);
+}
+
 function LandingSectionHead({ title, kicker }) {
   return (
     <div style={{
@@ -1550,7 +1716,10 @@ function ProjectCardLayout({ project, as = "h3", showBlurb = true, onOpen }) {
 
 function ProjectMedia({ project, heroSrc, banner = false, interactive = false, onHoverChange, onOpen, overlay = null }) {
   const [failed, setFailed] = useState(false);
+  const [webFailed, setWebFailed] = useState(false);
+  const isMobile = useIsMobile();
   const src = heroSrc || project.hero2x || project.hero;
+  const useWeb = isMobile && !webFailed && !!src;
 
   const wrapProps = interactive ? {
     role: "button",
@@ -1617,11 +1786,12 @@ function ProjectMedia({ project, heroSrc, banner = false, interactive = false, o
         {...wrapProps}
         style={wrapStyle}>
         <img
-          src={src.split("/").map((part, i, arr) => i < arr.length - 1 ? part : encodeURIComponent(part)).join("/")}
-          srcSet={srcSet}
-          sizes={banner ? "(max-width: 720px) 100vw, min(100vw, var(--maxw))" : "(max-width: 720px) 100vw, 560px"}
+          src={useWeb ? encodeAssetPath(projectWebSrc(src)) : src.split("/").map((part, i, arr) => i < arr.length - 1 ? part : encodeURIComponent(part)).join("/")}
+          srcSet={useWeb ? undefined : srcSet}
+          sizes={useWeb ? undefined : banner ? "(max-width: 720px) 100vw, min(100vw, var(--maxw))" : "(max-width: 720px) 100vw, 560px"}
           alt=""
-          onError={() => setFailed(true)}
+          decoding={useWeb ? "async" : undefined}
+          onError={() => useWeb ? setWebFailed(true) : setFailed(true)}
           className={banner ? "project-media project-media--banner" : "project-media"}
           style={{
             ...mediaStyle,
@@ -1948,17 +2118,70 @@ function StickyScrollStory({ steps, imageVariant = "phone" }) {
 
 }
 
+/* Mobile/tablet story (< 1024px): stacked steps, each with its image and copy, revealed as they scroll in. */
+function MobileScrollStory({ steps, imageVariant = "phone" }) {
+  const rootRef = useRef(null);
+  useProjectReveal(rootRef, true, [steps]);
+  const total = String(steps.length).padStart(2, "0");
+  return (
+    <div ref={rootRef} className={`m-story m-story--${imageVariant}`}>
+      {steps.map((s, i) =>
+      <section key={i} className="m-story__step">
+          <div className="m-story__media m-reveal">
+            <img
+            className="m-story__img"
+            style={s.imageScale ? { "--m-img-scale": s.imageScale } : undefined}
+            src={encodeAssetPath(projectWebSrc(s.img))}
+            onError={(e) => {
+              const orig = encodeAssetPath(s.img);
+              if (!e.currentTarget.src.endsWith(orig)) e.currentTarget.src = orig;
+            }}
+            alt={s.eyebrow}
+            loading={i === 0 ? "eager" : "lazy"}
+            decoding="async" />
+          </div>
+          <div className="m-story__copy m-reveal">
+            <span className="m-story__eyebrow">
+              <span className="m-story__count">{String(i + 1).padStart(2, "0")}<span className="m-story__total"> / {total}</span></span>
+              <span className="m-story__dot" aria-hidden="true" />
+              {s.eyebrow}
+            </span>
+            <h2 className="m-story__title">{s.title}</h2>
+            <p className="m-story__body">{s.body}</p>
+          </div>
+        </section>
+      )}
+    </div>);
+
+}
+
 function ProjectScrollStory({ steps, layout = "sticky", imageVariant = "phone" }) {
+  const isMobile = useIsMobile();
+  if (isMobile) return <MobileScrollStory steps={steps} imageVariant={imageVariant} />;
   if (layout === "alternating") return <AlternatingScrollStory steps={steps} />;
   return <StickyScrollStory steps={steps} imageVariant={imageVariant} />;
 }
 
 function ProjectDetailView({ project, onBack }) {
   const storySteps = PROJECT_STORY[project.slug];
+  const isMobile = useIsMobile();
+  const detailRef = useRef(null);
+  useProjectReveal(detailRef, isMobile, [project.slug]);
+
+  const mobileBack = (where) => isMobile && onBack &&
+  <div className={`m-detail-back m-detail-back--${where}`}>
+      <button type="button" className="m-detail-back__btn" onClick={onBack}>
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <path d="M19 12H5M11 6l-6 6 6 6" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+        <span>{where === "top" ? "All projects" : "Back to all projects"}</span>
+      </button>
+    </div>;
 
   if (project.detailHero && storySteps) {
     return (
-      <main className="fovere-detail" style={{ padding: "12px 0 clamp(48px, 8vh, 88px)" }}>
+      <main ref={detailRef} className="fovere-detail" style={{ padding: "12px 0 clamp(48px, 8vh, 88px)" }}>
+        {mobileBack("top")}
         {project.detailHero &&
         <div
           className="fovere-detail__hero"
@@ -1976,7 +2199,7 @@ function ProjectDetailView({ project, onBack }) {
 
         {(project.detailIntro || project.tagline) &&
         <div
-          className="fovere-detail__intro"
+          className={isMobile ? "fovere-detail__intro m-reveal" : "fovere-detail__intro"}
           style={{
             padding: "clamp(20px, 3vw, 32px) var(--pad-x) 0",
             maxWidth: "var(--maxw)",
@@ -2014,7 +2237,7 @@ function ProjectDetailView({ project, onBack }) {
 
         {project.promoVideo &&
         <div
-          className="project-promo"
+          className={isMobile ? "project-promo m-reveal" : "project-promo"}
           style={{
             padding: "clamp(24px, 4vw, 48px) var(--pad-x) 0",
             maxWidth: "var(--maxw)",
@@ -2043,7 +2266,7 @@ function ProjectDetailView({ project, onBack }) {
           imageVariant={project.storyImageVariant} />
 
         {project.appStoreUrl &&
-        <div className="fovere-cta">
+        <div className={isMobile ? "fovere-cta m-reveal" : "fovere-cta"}>
           {project.closing &&
           <p className="fovere-cta__line">{project.closing}</p>
           }
@@ -2071,6 +2294,7 @@ function ProjectDetailView({ project, onBack }) {
           </a>
         </div>
         }
+        {mobileBack("bottom")}
       </main>);
 
   }
@@ -2147,6 +2371,12 @@ const PROJECT_CURSOR_ICONS = {
 };
 
 function ProjectArrowCursor() {
+  const isTouch = useIsTouch();
+  if (isTouch) return null;
+  return <ProjectArrowCursorInner />;
+}
+
+function ProjectArrowCursorInner() {
   const nodeRef    = useRef(null);
   const svgRef     = useRef(null);
   const emojiRef   = useRef(null);
@@ -2158,8 +2388,11 @@ function ProjectArrowCursor() {
     typeof window !== "undefined" &&
     window.matchMedia("(prefers-reduced-motion: reduce)").matches
   );
+  /* touch devices: no custom cursor at all (no listeners, no rAF loop) */
+  const isTouch = useIsTouch();
 
   useEffect(() => {
+    if (isTouch) return;
     const onMove = (e) => {
       const m = motionRef.current;
       m.tx = e.clientX;
@@ -2186,9 +2419,10 @@ function ProjectArrowCursor() {
       window.removeEventListener("mousemove", onMove);
       window.removeEventListener("mouseout",  onLeave);
     };
-  }, []);
+  }, [isTouch]);
 
   useEffect(() => {
+    if (isTouch) return;
     const posEase  = reducedMotion.current ? 1 : 0.18;
     const fadeEase = reducedMotion.current ? 1 : 0.2;
 
@@ -2216,7 +2450,9 @@ function ProjectArrowCursor() {
       if (motionRef.current.raf) cancelAnimationFrame(motionRef.current.raf);
       motionRef.current.raf = null;
     };
-  }, []);
+  }, [isTouch]);
+
+  if (isTouch) return null;
 
   return (
     <div ref={nodeRef} className="project-arrow-cursor" aria-hidden="true">
@@ -2233,8 +2469,12 @@ function ProjectsView({ layout, onOpenProject }) {
   const indexed = layout === "editorial";
   const [activeIndex, setActiveIndex] = useState(0);
   const cardRefs = useRef([]);
+  const isMobile = useIsMobile();
+  const listRootRef = useRef(null);
+  useProjectReveal(listRootRef, isMobile);
 
   useEffect(() => {
+    if (isMobile) return;
     const elements = cardRefs.current.filter(Boolean);
     if (!elements.length) return;
 
@@ -2261,13 +2501,13 @@ function ProjectsView({ layout, onOpenProject }) {
       window.removeEventListener("scroll", updateActive);
       window.removeEventListener("resize", updateActive);
     };
-  }, []);
+  }, [isMobile]);
 
   const activeProject = PROJECTS[activeIndex];
-  const activeBlurb = activeProject?.blurb || activeProject?.tagline || "";
+  const activeBlurb = isMobile ? "" : activeProject?.blurb || activeProject?.tagline || "";
 
   return (
-    <main id="work" style={{
+    <main id="work" ref={listRootRef} style={{
       padding: "clamp(48px, 8vh, 88px) var(--pad-x) var(--section-y)"
     }}>
       <ProjectArrowCursor />
@@ -2280,7 +2520,7 @@ function ProjectsView({ layout, onOpenProject }) {
         maxWidth: "var(--maxw)",
         margin: "0 auto"
       }}>
-        <aside className="projects-featured__aside" style={{
+        <aside className={isMobile ? "projects-featured__aside m-reveal" : "projects-featured__aside"} style={{
           position: "sticky",
           top: "clamp(20px, 4vh, 40px)"
         }}>
@@ -2326,8 +2566,8 @@ function ProjectsView({ layout, onOpenProject }) {
             p={p}
             indexed={indexed}
             onOpen={onOpenProject}
-            showBlurb={false}
-            className="projects-featured__card"
+            showBlurb={isMobile}
+            className={isMobile ? "projects-featured__card m-reveal" : "projects-featured__card"}
             cardRef={(el) => {
               cardRefs.current[i] = el;
               if (el) el.dataset.projectIndex = String(i);
@@ -3051,7 +3291,8 @@ const IconChevron = ({ dir }) => (
   </svg>
 );
 
-function PhotoCameraPicker({ cameras, activeIndex, onChange }) {
+function PhotoCameraPicker({ cameras, activeIndex, onChange, horizontal = false }) {
+  if (horizontal) return <PhotoCameraPickerH cameras={cameras} activeIndex={activeIndex} onChange={onChange} />;
   const arrow = (dir) => {
     const enabled = activeIndex + dir >= 0 && activeIndex + dir < cameras.length;
     return (
@@ -3104,6 +3345,469 @@ function PhotoCameraPicker({ cameras, activeIndex, onChange }) {
       </div>
       {arrow(1)}
     </div>);
+}
+
+/* ============================================================
+   PHOTOGRAPHY — MOBILE LAYER (< 1024px)
+   Horizontal camera carousel (tap / swipe), then a vertical film-roll
+   of photos with in-view reveals, and a touch lightbox.
+   Styles: css/mobile-photos.css
+   ============================================================ */
+const photoShortLabel = (label) => label.replace("Cyber-shot ", "");
+const pad2 = (n) => String(n).padStart(2, "0");
+
+function PhotoCameraPickerH({ cameras, activeIndex, onChange }) {
+  const stageRef = useRef(null);
+  const drag = useRef(null);
+  const go = (i) => { if (i >= 0 && i < cameras.length && i !== activeIndex) onChange(i); };
+  const active = cameras[activeIndex];
+
+  /* swipe the camera stage: items follow the finger, release past a threshold switches camera */
+  const onTouchStart = (e) => {
+    if (e.touches.length !== 1) return;
+    const t = e.touches[0];
+    drag.current = { x: t.clientX, y: t.clientY, axis: null, dx: 0 };
+  };
+  const onTouchMove = (e) => {
+    const d = drag.current;
+    const el = stageRef.current;
+    if (!d || !el) return;
+    const t = e.touches[0];
+    const dx = t.clientX - d.x, dy = t.clientY - d.y;
+    if (!d.axis && Math.hypot(dx, dy) > 8) d.axis = Math.abs(dx) > Math.abs(dy) ? "x" : "y";
+    if (d.axis !== "x") return;
+    const edge = (dx > 0 && activeIndex === 0) || (dx < 0 && activeIndex === cameras.length - 1);
+    d.dx = edge ? dx * 0.3 : dx;
+    el.classList.add("is-dragging");
+    el.style.setProperty("--drag", `${d.dx}px`);
+  };
+  const onTouchEnd = () => {
+    const d = drag.current;
+    const el = stageRef.current;
+    drag.current = null;
+    if (!d || !el) return;
+    el.classList.remove("is-dragging");
+    el.style.setProperty("--drag", "0px");
+    if (d.axis === "x" && Math.abs(d.dx) > 44) go(activeIndex + (d.dx < 0 ? 1 : -1));
+  };
+
+  const arrow = (dir) => {
+    const enabled = activeIndex + dir >= 0 && activeIndex + dir < cameras.length;
+    return (
+      <button
+        type="button"
+        className={`photo-camera-arrow photo-camera-arrow--${dir < 0 ? "prev" : "next"}`}
+        aria-label={dir < 0 ? "Previous camera" : "Next camera"}
+        disabled={!enabled}
+        onClick={() => go(activeIndex + dir)}>
+        <IconChevron dir={dir} />
+      </button>);
+  };
+
+  return (
+    <div className="photo-camera-picker photo-camera-picker--h" role="group" aria-label="Cameras">
+      <div
+        ref={stageRef}
+        className="photo-camera-picker__stage"
+        onTouchStart={onTouchStart}
+        onTouchMove={onTouchMove}
+        onTouchEnd={onTouchEnd}
+        onTouchCancel={onTouchEnd}>
+        {cameras.map((c, i) => {
+          const d = i - activeIndex;
+          const dist = Math.abs(d);
+          const isActive = d === 0;
+          return (
+            <figure
+              key={c.id}
+              className={`photo-camera-picker__item${isActive ? " is-active" : ""}`}
+              aria-hidden={dist > 1 ? true : undefined}
+              style={{
+                "--d": d,
+                "--s": isActive ? 1 : dist === 1 ? 0.52 : 0.35,
+                opacity: isActive ? 1 : dist === 1 ? 0.38 : 0,
+                pointerEvents: dist > 1 ? "none" : undefined
+              }}>
+              <button
+                type="button"
+                className="photo-camera-picker__btn"
+                tabIndex={isActive ? -1 : 0}
+                aria-label={isActive ? c.label : `Show ${c.label}`}
+                onClick={() => go(i)}>
+                <img src={c.src} alt={isActive ? c.label : ""} draggable="false" className="photo-camera-intro__img" />
+              </button>
+            </figure>);
+        })}
+      </div>
+      <div className="photo-camera-picker__bar">
+        {arrow(-1)}
+        <div className="photo-camera-picker__label" aria-live="polite">
+          <span key={active.id} className="photo-camera-picker__name">{active.label}</span>
+          <span className="photo-camera-picker__meta">
+            Roll {pad2(activeIndex + 1)} / {pad2(cameras.length)} · {active.images.length} frames
+          </span>
+        </div>
+        {arrow(1)}
+      </div>
+    </div>);
+}
+
+/* Rows for the vertical roll. Phones: one photo per row (desktop groups kept as tighter clusters).
+   Wider screens (tablet, phone landscape): the roll pairs up two per row, straight through the
+   groups, so no lone photo blows up to a full-width row; an odd last photo closes as a capped finale. */
+function buildMobilePhotoRows(groups, twoUp) {
+  const rows = [];
+  if (twoUp) {
+    const photos = groups.flatMap((g) => g.cols.flat());
+    for (let i = 0; i < photos.length; i += 2) {
+      const pair = photos.slice(i, i + 2);
+      rows.push({ key: `p${i}`, photos: pair, groupStart: false, solo: pair.length === 1 });
+    }
+    return rows;
+  }
+  groups.forEach((g, gi) => {
+    const photos = g.cols.flat();
+    const step = twoUp ? 2 : 1;
+    for (let i = 0; i < photos.length; i += step) {
+      rows.push({ key: `${gi}-${i}`, photos: photos.slice(i, i + step), groupStart: i === 0 && gi > 0 });
+    }
+  });
+  return rows;
+}
+
+function PhotoMobileFrame({ photo, edits, number, onOpen }) {
+  const e = effectivePhotoEdit(photo, edits);
+  const ar = Number(e.ar) || 1.5;
+  const isD90 = photo.src.startsWith("Images_d90/");
+  const zoom = e.zoom ?? 1;
+  return (
+    <button
+      type="button"
+      className="photo-m__frame"
+      data-reveal=""
+      aria-label={`View photo ${number}`}
+      style={{ "--ar": ar }}
+      onClick={() => onOpen(photo.src)}>
+      <span className="photo-m__media">
+        <img
+          src={photoWebSrc(photo.src)}
+          alt=""
+          loading="lazy"
+          decoding="async"
+          draggable="false"
+          onLoad={(ev) => ev.currentTarget.classList.add("is-loaded")}
+          onError={(ev) => {
+            if (!ev.currentTarget.dataset.fallback) {
+              ev.currentTarget.dataset.fallback = "1";
+              ev.currentTarget.src = photo.src;
+            }
+          }}
+          style={isD90 ? {
+            objectPosition: `${e.posX}% ${e.posY}%`,
+            ...(zoom !== 1 ? { transform: `scale(${zoom})`, transformOrigin: `${e.posX}% ${e.posY}%` } : null)
+          } : undefined}
+        />
+      </span>
+    </button>
+  );
+}
+
+function PhotoMobileGallery({ groups, photoEdits, galleryVars, cameraIndex, onCameraChange, setPhase, dir, lightboxSrc, openLightbox, closeLightbox }) {
+  const twoUp = !useIsPhone();
+  const rootRef = useRef(null);
+  const pickerRef = useRef(null);
+  const [pickerVisible, setPickerVisible] = useState(true);
+  const rows = useMemo(() => buildMobilePhotoRows(groups, twoUp), [groups, twoUp]);
+  const list = useMemo(() => flattenPhotoList(groups).map((p) => p.src), [groups]);
+  const numberOf = useMemo(() => new Map(list.map((s, i) => [s, i + 1])), [list]);
+  const next = PHOTO_CAMERAS[(cameraIndex + 1) % PHOTO_CAMERAS.length];
+
+  /* in-view reveal: each frame "develops" as it scrolls in */
+  useEffect(() => {
+    const root = rootRef.current;
+    if (!root) return;
+    const els = [...root.querySelectorAll("[data-reveal]:not(.is-in)")];
+    if (typeof IntersectionObserver === "undefined") { els.forEach((el) => el.classList.add("is-in")); return; }
+    const io = new IntersectionObserver((entries) => {
+      entries.forEach((en) => {
+        if (en.isIntersecting) { en.target.classList.add("is-in"); io.unobserve(en.target); }
+      });
+    }, { rootMargin: "0px 0px -6% 0px", threshold: 0.08 });
+    els.forEach((el) => io.observe(el));
+    return () => io.disconnect();
+  }, [rows]);
+
+  /* floating camera switcher appears once the carousel scrolls away */
+  useEffect(() => {
+    const el = pickerRef.current;
+    if (!el || typeof IntersectionObserver === "undefined") return;
+    const io = new IntersectionObserver(([en]) => setPickerVisible(en.isIntersecting), { threshold: 0 });
+    io.observe(el);
+    return () => io.disconnect();
+  }, []);
+
+  return (
+    <div ref={rootRef} className="photo-m" style={galleryVars}>
+      <section ref={pickerRef} className="photo-m__cameras">
+        <PhotoCameraPicker horizontal cameras={PHOTO_CAMERAS} activeIndex={cameraIndex} onChange={onCameraChange} />
+      </section>
+
+      <div className={`photo-m__roll photo-strip-set photo-strip-set--${setPhase}`} style={{ "--dir": dir }}>
+        {rows.length === 0 && <p className="photo-m__empty"><Mono>Photos coming soon</Mono></p>}
+        {rows.map((row) => {
+          const sum = row.photos.reduce((s, p) => s + (Number(effectivePhotoEdit(p, photoEdits?.[p.src]).ar) || 1.5), 0);
+          return (
+            <div
+              key={row.key}
+              className={`photo-m__row${row.groupStart ? " photo-m__row--group" : ""}${row.solo ? " photo-m__row--solo" : ""}`}
+              style={{ "--sum": sum, "--n": row.photos.length }}>
+              {row.photos.map((p) => (
+                <PhotoMobileFrame
+                  key={p.src}
+                  photo={p}
+                  edits={photoEdits?.[p.src]}
+                  number={numberOf.get(p.src)}
+                  onOpen={openLightbox}
+                />
+              ))}
+            </div>
+          );
+        })}
+
+        {PHOTO_CAMERAS.length > 1 && rows.length > 0 && (
+          <button type="button" className="photo-m__next" data-reveal="" onClick={() => onCameraChange((cameraIndex + 1) % PHOTO_CAMERAS.length)}>
+            <span className="photo-m__next-meta">End of roll · Next</span>
+            <img src={next.src} alt="" draggable="false" />
+            <span className="photo-m__next-name">{next.label}<span aria-hidden="true"> →</span></span>
+          </button>
+        )}
+      </div>
+
+      {PHOTO_CAMERAS.length > 1 && (
+        <nav className={`photo-m__switch${pickerVisible || lightboxSrc ? "" : " is-visible"}`} aria-label="Cameras" aria-hidden={pickerVisible ? true : undefined}>
+          {PHOTO_CAMERAS.map((c, i) => (
+            <button
+              key={c.id}
+              type="button"
+              tabIndex={pickerVisible || lightboxSrc ? -1 : 0}
+              className={`photo-m__switch-btn${i === cameraIndex ? " is-active" : ""}`}
+              aria-current={i === cameraIndex ? "true" : undefined}
+              onClick={() => onCameraChange(i)}>
+              {photoShortLabel(c.label)}
+            </button>
+          ))}
+        </nav>
+      )}
+
+      {lightboxSrc && (
+        <PhotoLightboxMobile src={lightboxSrc} items={list} onNavigate={openLightbox} onClose={closeLightbox} />
+      )}
+    </div>
+  );
+}
+
+function PhotoLightboxMobile({ src, items, onNavigate, onClose }) {
+  const rootRef = useRef(null);
+  const stageRef = useRef(null);
+  const gesture = useRef(null);
+  const dirRef = useRef(0);
+  const [closing, setClosing] = useState(false);
+  const idx = Math.max(0, items.indexOf(src));
+  const reduced = useRef(typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+
+  const go = useCallback((d) => {
+    const j = idx + d;
+    if (j < 0 || j >= items.length) return false;
+    dirRef.current = d;
+    onNavigate(items[j]);
+    return true;
+  }, [idx, items, onNavigate]);
+
+  const closeTimer = useRef(null);
+  const pushedRef = useRef(false);
+  const closeBtnRef = useRef(null);
+
+  /* animate out, then unmount */
+  const finishClose = useCallback(() => {
+    if (closeTimer.current) return;
+    if (reduced.current) { onClose(); return; }
+    setClosing(true);
+    closeTimer.current = setTimeout(onClose, 200);
+  }, [onClose]);
+
+  /* X / swipe-down / backdrop / Esc: pop our history entry when it is on top (popstate then closes) */
+  const close = useCallback(() => {
+    if (pushedRef.current && window.history.state && window.history.state.lightbox === 1) {
+      window.history.back();
+      return;
+    }
+    finishClose();
+  }, [finishClose]);
+
+  /* Back gesture / button closes the lightbox instead of leaving the page.
+     State shape is exactly {lightbox:1} — App's popstate handler ignores it. */
+  useEffect(() => {
+    window.history.pushState({ lightbox: 1 }, "");
+    pushedRef.current = true;
+    const onPop = () => {
+      if (!pushedRef.current) return;
+      pushedRef.current = false;
+      finishClose();
+    };
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, [finishClose]);
+
+  useEffect(() => () => clearTimeout(closeTimer.current), []);
+
+  /* lock the page underneath (iOS-safe: fixed body, scroll position restored on close) */
+  useEffect(() => {
+    const b = document.body.style;
+    const y = window.scrollY;
+    const mine = { position: "fixed", top: `-${y}px`, left: "0", right: "0", width: "100%", overflow: "hidden" };
+    const prev = { position: b.position, top: b.top, left: b.left, right: b.right, width: b.width, overflow: b.overflow };
+    Object.assign(b, mine);
+    return () => {
+      const root = document.documentElement;
+      if (!root.classList.contains("page-transition-active")) {
+        Object.assign(b, prev);
+        window.scrollTo(0, y);
+        return;
+      }
+      /* a page transition took over the body lock: once it ends, drop our fixed body if it was handed back */
+      const mo = new MutationObserver(() => {
+        if (root.classList.contains("page-transition-active")) return;
+        mo.disconnect();
+        if (b.position === "fixed" && b.top === mine.top) Object.assign(b, { position: "", top: "", left: "", right: "", width: "" });
+      });
+      mo.observe(root, { attributes: true, attributeFilter: ["class"] });
+    };
+  }, []);
+
+  /* focus: move into the dialog, trap Tab, restore on close */
+  useEffect(() => {
+    const prevFocus = document.activeElement;
+    closeBtnRef.current?.focus({ preventScroll: true });
+    return () => { if (prevFocus && prevFocus.focus) prevFocus.focus({ preventScroll: true }); };
+  }, []);
+
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.key === "Escape") close();
+      else if (e.key === "ArrowRight") go(1);
+      else if (e.key === "ArrowLeft") go(-1);
+      else if (e.key === "Tab") {
+        const els = [...(rootRef.current?.querySelectorAll("button:not(:disabled)") || [])];
+        if (!els.length) return;
+        const i = els.indexOf(document.activeElement);
+        const j = e.shiftKey ? (i <= 0 ? els.length - 1 : i - 1) : (i === els.length - 1 || i < 0 ? 0 : i + 1);
+        e.preventDefault();
+        els[j].focus();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [close, go]);
+
+  /* preload neighbours so swipes land on a ready image */
+  useEffect(() => {
+    [items[idx - 1], items[idx + 1]].filter(Boolean).forEach((s) => { const im = new Image(); im.src = photoWebSrc(s); });
+  }, [idx, items]);
+
+  const setDrag = (x, y, animate) => {
+    const st = stageRef.current, root = rootRef.current;
+    if (!st || !root) return;
+    st.style.transition = animate ? "transform .28s cubic-bezier(.2,.7,.2,1)" : "none";
+    st.style.transform = x || y ? `translate3d(${x}px, ${y}px, 0) scale(${1 - Math.min(Math.abs(y), 300) / 1500})` : "";
+    root.style.setProperty("--lb-fade", String(1 - Math.min(Math.max(y, 0), 320) / 420));
+  };
+
+  const onTouchStart = (e) => {
+    if (e.touches.length !== 1) { gesture.current = null; return; }
+    const t = e.touches[0];
+    gesture.current = { x: t.clientX, y: t.clientY, t: performance.now(), axis: null, dx: 0, dy: 0 };
+  };
+  const onTouchMove = (e) => {
+    const g = gesture.current;
+    if (!g) return;
+    const t = e.touches[0];
+    g.dx = t.clientX - g.x;
+    g.dy = t.clientY - g.y;
+    if (!g.axis && Math.hypot(g.dx, g.dy) > 8) g.axis = Math.abs(g.dx) > Math.abs(g.dy) ? "x" : "y";
+    if (g.axis === "x") {
+      const edge = (g.dx > 0 && idx === 0) || (g.dx < 0 && idx === items.length - 1);
+      setDrag(edge ? g.dx * 0.3 : g.dx, 0, false);
+    } else if (g.axis === "y") {
+      setDrag(0, g.dy > 0 ? g.dy : g.dy * 0.25, false);
+    }
+  };
+  const onTouchEnd = () => {
+    const g = gesture.current;
+    gesture.current = null;
+    if (!g || !g.axis) return;
+    const dt = Math.max(1, performance.now() - g.t);
+    if (g.axis === "x") {
+      const fast = Math.abs(g.dx) / dt > 0.45 && Math.abs(g.dx) > 24;
+      if ((Math.abs(g.dx) > 64 || fast) && go(g.dx < 0 ? 1 : -1)) { setDrag(0, 0, false); return; }
+      setDrag(0, 0, true);
+    } else {
+      const fast = g.dy / dt > 0.5 && g.dy > 30;
+      if (g.dy > 110 || fast) { close(); return; }
+      setDrag(0, 0, true);
+    }
+  };
+
+  const enter = dirRef.current > 0 ? " is-from-next" : dirRef.current < 0 ? " is-from-prev" : "";
+
+  return (
+    <div
+      ref={rootRef}
+      className={`photo-lightbox photo-lightbox--m${closing ? " is-closing" : ""}`}
+      onClick={close}
+      onTouchStart={onTouchStart}
+      onTouchMove={onTouchMove}
+      onTouchEnd={onTouchEnd}
+      onTouchCancel={onTouchEnd}
+      role="dialog"
+      aria-modal="true"
+      aria-label="Photo lightbox">
+      <div className="photo-lightbox__top">
+        <span className="photo-lightbox__count">{pad2(idx + 1)} / {pad2(items.length)}</span>
+        <button
+          ref={closeBtnRef}
+          type="button"
+          className="photo-lightbox__close"
+          onClick={(e) => { e.stopPropagation(); close(); }}
+          aria-label="Close">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+        </button>
+      </div>
+      <div ref={stageRef} className="photo-lightbox__stage">
+        <img
+          key={src}
+          className={`photo-lightbox__img${enter}`}
+          src={photoWebSrc(src)}
+          alt=""
+          draggable="false"
+          onError={(e) => {
+            if (!e.currentTarget.dataset.fallback) { e.currentTarget.dataset.fallback = "1"; e.currentTarget.src = src; }
+          }}
+          onClick={(e) => e.stopPropagation()}
+        />
+      </div>
+      <div className="photo-lightbox__nav">
+        <button type="button" className="photo-lightbox__arrow" aria-label="Previous photo" disabled={idx === 0}
+          onClick={(e) => { e.stopPropagation(); go(-1); }}>
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6" /></svg>
+        </button>
+        <span className={`photo-lightbox__hint${dirRef.current ? " is-hidden" : ""}`} aria-hidden="true">Swipe</span>
+        <button type="button" className="photo-lightbox__arrow" aria-label="Next photo" disabled={idx === items.length - 1}
+          onClick={(e) => { e.stopPropagation(); go(1); }}>
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>
+        </button>
+      </div>
+    </div>
+  );
 }
 
 function PhotographyView({ photoGroups, photoEdits, selectedPhotoSrc, photoPickMode, onSelectPhoto, onMovePhoto, photoGalleryStyle, cameraIndex, onCameraChange }) {
@@ -3189,8 +3893,11 @@ function PhotographyView({ photoGroups, photoEdits, selectedPhotoSrc, photoPickM
     window.addEventListener("keydown", onKey, true);
   }, [photoPickMode, onMovePhoto]);
   const [lightboxSrc, setLightboxSrc] = useState(null);
-  const pickMode = photoPickMode;
-  const showSmoothEye = !pickMode;
+  const isMobile = useIsMobile();
+  const isTouch = useIsTouch();
+  /* edit mode is a desktop authoring tool: the mobile gallery is always in view mode */
+  const pickMode = photoPickMode && !isMobile;
+  const showSmoothEye = !pickMode && !isTouch;
   const openLightbox = useCallback((src) => setLightboxSrc(src), []);
   const closeLightbox = useCallback(() => setLightboxSrc(null), []);
   const reducedMotion = useRef(
@@ -3273,6 +3980,8 @@ function PhotographyView({ photoGroups, photoEdits, selectedPhotoSrc, photoPickM
         smoothRef.current.target = null;
         el.scrollLeft = 0;
       }
+      /* mobile: the page itself scrolls — bring the camera picker back into view (hidden by the fade) */
+      if (!el && window.scrollY > 0) window.scrollTo({ top: 0, behavior: "auto" });
       setShown({ index: cameraIndex, groups: photoGroups });
     };
     if (reducedMotion.current) { swap(); return; }
@@ -3286,6 +3995,7 @@ function PhotographyView({ photoGroups, photoEdits, selectedPhotoSrc, photoPickM
 
   /* up / down arrow keys switch camera */
   useEffect(() => {
+    if (isMobile) return; /* mobile page scrolls vertically: leave arrow keys to the browser */
     const onKey = (e) => {
       if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
       if (lightboxSrc) return;
@@ -3294,17 +4004,11 @@ function PhotographyView({ photoGroups, photoEdits, selectedPhotoSrc, photoPickM
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [cameraIndex, lightboxSrc, selectCamera]);
+  }, [cameraIndex, lightboxSrc, selectCamera, isMobile]);
 
-  /* lock body scroll while this view is mounted */
-  useEffect(() => {
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => {
-      document.body.style.overflow = prev;
-      stopSmooth();
-    };
-  }, [stopSmooth]);
+  /* lock body scroll while this view is mounted (desktop only — on mobile the page scrolls) */
+  useDesktopViewScrollLock();
+  useEffect(() => () => stopSmooth(), [stopSmooth]);
 
   /* vertical wheel → eased horizontal scroll */
   useEffect(() => {
@@ -3318,7 +4022,24 @@ function PhotographyView({ photoGroups, photoEdits, selectedPhotoSrc, photoPickM
     };
     el.addEventListener("wheel", onWheel, { passive: false });
     return () => el.removeEventListener("wheel", onWheel);
-  }, [setScrollTarget]);
+  }, [setScrollTarget, isMobile]);
+
+  if (isMobile) {
+    return (
+      <PhotoMobileGallery
+        groups={activeGroups}
+        photoEdits={photoEdits}
+        galleryVars={photoGalleryStyleVars(photoGalleryStyle)}
+        cameraIndex={cameraIndex}
+        onCameraChange={selectCamera}
+        setPhase={setPhase}
+        dir={slideDir.current}
+        lightboxSrc={lightboxSrc}
+        openLightbox={openLightbox}
+        closeLightbox={closeLightbox}
+      />
+    );
+  }
 
   return (
     <div
@@ -3472,7 +4193,10 @@ function PhotographyView({ photoGroups, photoEdits, selectedPhotoSrc, photoPickM
         ))}
       </nav>
 
-      {lightboxSrc && <PhotoLightbox src={lightboxSrc} onClose={closeLightbox} />}
+      {lightboxSrc && (isTouch
+        /* touch screens >= 1024 (iPad): swipeable lightbox with prev/next */
+        ? <PhotoLightboxMobile src={lightboxSrc} items={flattenPhotoList(activeGroups).map((p) => p.src)} onNavigate={openLightbox} onClose={closeLightbox} />
+        : <PhotoLightbox src={lightboxSrc} onClose={closeLightbox} />)}
 
     </div>
   );
@@ -3771,9 +4495,9 @@ function PhotoEditorPanel({
 /* ============================================================
    ABOUT
    ============================================================ */
-function EducationItem({ entry, indent }) {
+function EducationItem({ entry, indent, style }) {
   return (
-    <div className="about-education__item">
+    <div className="about-education__item" style={style}>
       <div className="about-education__row">
         {entry.logo &&
         <div className="about-education__logo">
@@ -3808,6 +4532,7 @@ function CertFilterBtn({ active, label, onClick }) {
     <button
       type="button"
       onClick={onClick}
+      aria-pressed={active}
       className={active ? "about-cert-filter about-cert-filter--active" : "about-cert-filter"}
       style={{
         all: "unset",
@@ -3826,10 +4551,15 @@ function CertFilterBtn({ active, label, onClick }) {
     >{label}</button>);
 }
 
+const MOBILE_CERT_LIMIT = 6;
+
 function CertificationsSection() {
   const [certs, setCerts] = useState([]);
   const [filter, setFilter] = useState("all");
   const [loadError, setLoadError] = useState(false);
+  const isMobile = useIsMobile();
+  const [showAllCerts, setShowAllCerts] = useState(false);
+  const certsRootRef = useRef(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -3871,8 +4601,21 @@ function CertificationsSection() {
     return certs.filter((c) => c.category === filter);
   }, [certs, filter]);
 
+  // Mobile: a long single page, so only the first few certifications show until "Show all".
+  const certsCollapsed = isMobile && !showAllCerts && filteredCerts.length > MOBILE_CERT_LIMIT;
+  const visibleCerts = certsCollapsed ? filteredCerts.slice(0, MOBILE_CERT_LIMIT) : filteredCerts;
+  const toggleShowAllCerts = () => {
+    if (showAllCerts) {
+      const root = certsRootRef.current;
+      if (root && root.getBoundingClientRect().top < 0) {
+        root.scrollIntoView({ block: "start", behavior: "auto" });
+      }
+    }
+    setShowAllCerts((v) => !v);
+  };
+
   return (
-    <div className="about-certifications" style={{
+    <div ref={certsRootRef} className="about-certifications" style={{
       display: "flex",
       flexDirection: "column",
       minHeight: 0,
@@ -3915,7 +4658,11 @@ function CertificationsSection() {
           key={f.id}
           label={`${f.label} (${filterCounts[f.id] ?? 0})`}
           active={filter === f.id}
-          onClick={() => setFilter(f.id)}
+          onClick={(e) => {
+            setFilter(f.id);
+            // Mobile: the chip row scrolls sideways; bring a partly hidden chip fully into view.
+            if (isMobile) e.currentTarget.scrollIntoView({ inline: "nearest", block: "nearest", behavior: "smooth" });
+          }}
         />
         )}
       </div>
@@ -3952,6 +4699,7 @@ function CertificationsSection() {
 
       {filteredCerts.length > 0 &&
       <div
+        key={isMobile ? filter : undefined}
         className="about-certifications__scroll"
         style={{
           flex: 1,
@@ -3963,19 +4711,48 @@ function CertificationsSection() {
           overscrollBehavior: "contain"
         }}
       >
-        {filteredCerts.map((entry) =>
+        {visibleCerts.map((entry) =>
         <EducationItem key={entry.degree} entry={entry} />
         )}
       </div>
       }
+
+      {isMobile && filteredCerts.length > MOBILE_CERT_LIMIT &&
+      <button
+        type="button"
+        className="about-cert-more"
+        aria-expanded={!certsCollapsed}
+        onClick={toggleShowAllCerts}
+      >
+        {certsCollapsed ? `Show all (${filteredCerts.length})` : "Show fewer"}
+        <span className="about-cert-more__icon" aria-hidden="true">{certsCollapsed ? "+" : "−"}</span>
+      </button>
+      }
+
+      {isMobile &&
+      <a
+        className="about-linkedin"
+        href={CERTIFICATIONS_LINKEDIN}
+        target="_blank"
+        rel="noopener noreferrer"
+      >
+        <span className="about-linkedin__label">Verify certifications on LinkedIn</span>
+        <span className="about-linkedin__arrow" aria-hidden="true">→</span>
+      </a>
+      }
     </div>);
 }
 
-function useFitColumnText(contentRef, containerRef, { minPx = 11, maxPxCap = 140, maxPxRatio = 0.52, minMaxPx = 36, fillRatio = 1 } = {}) {
+function useFitColumnText(contentRef, containerRef, { minPx = 11, maxPxCap = 140, maxPxRatio = 0.52, minMaxPx = 36, fillRatio = 1, enabled = true } = {}) {
   useEffect(() => {
     const content = contentRef.current;
     const box = containerRef.current;
     if (!content || !box) return;
+    // Mobile: columns stack and grow with their content, so fixed fluid sizes from CSS apply instead.
+    if (!enabled) {
+      content.style.fontSize = "";
+      return;
+    }
 
     const fit = () => {
       const limit = box.clientHeight * fillRatio;
@@ -4025,7 +4802,82 @@ function useFitColumnText(contentRef, containerRef, { minPx = 11, maxPxCap = 140
       window.removeEventListener("resize", scheduleFit);
       content.style.fontSize = "";
     };
-  }, [contentRef, containerRef, minPx, maxPxCap, maxPxRatio, minMaxPx, fillRatio]);
+  }, [contentRef, containerRef, minPx, maxPxCap, maxPxRatio, minMaxPx, fillRatio, enabled]);
+}
+
+// Mobile About: one-shot in-view reveal for rows (title, bio, section labels, entries).
+// Picks up rows mounted later (filter change, "Show all") and staggers rows entering together.
+const ABOUT_REVEAL_SELECTOR = [
+  ".about-page__title",
+  ".about-view__bio",
+  ".about-view__education-block > span",
+  ".about-view__professional-certs > span",
+  ".about-education__item",
+  ".about-certifications__head",
+  ".about-certifications__filters",
+  ".about-cert-more",
+  ".about-linkedin"
+].join(",");
+
+function useAboutMobileReveal(rootRef, enabled) {
+  useEffect(() => {
+    const root = rootRef.current;
+    if (!enabled || !root || typeof IntersectionObserver === "undefined") return;
+    const reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (reduce) return;
+
+    root.classList.add("about-reveal-on");
+    const timers = new Set();
+    const io = new IntersectionObserver((entries) => {
+      const entering = entries
+        .filter((e) => e.isIntersecting)
+        .sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top);
+      entering.forEach((e, i) => {
+        const el = e.target;
+        el.style.transitionDelay = `${Math.min(i, 8) * 55}ms`;
+        el.classList.add("is-in");
+        io.unobserve(el);
+        const t = setTimeout(() => {
+          timers.delete(t);
+          el.style.transitionDelay = "";
+        }, 1300);
+        timers.add(t);
+      });
+    }, { rootMargin: "0px 0px -6% 0px", threshold: 0.01 });
+
+    const scan = () => {
+      root.querySelectorAll(ABOUT_REVEAL_SELECTOR).forEach((el) => {
+        if (el.dataset.aboutReveal) return;
+        el.dataset.aboutReveal = "1";
+        io.observe(el);
+      });
+    };
+    // Rows removed by a filter change / "Show fewer" are unobserved; new rows are picked up.
+    const unobserveRemoved = (node) => {
+      if (node.nodeType !== 1) return;
+      if (node.dataset.aboutReveal) io.unobserve(node);
+      node.querySelectorAll("[data-about-reveal]").forEach((el) => io.unobserve(el));
+    };
+    scan();
+    const mo = new MutationObserver((records) => {
+      records.forEach((r) => r.removedNodes.forEach(unobserveRemoved));
+      scan();
+    });
+    mo.observe(root, { childList: true, subtree: true });
+
+    return () => {
+      timers.forEach(clearTimeout);
+      timers.clear();
+      io.disconnect();
+      mo.disconnect();
+      root.classList.remove("about-reveal-on");
+      root.querySelectorAll("[data-about-reveal]").forEach((el) => {
+        delete el.dataset.aboutReveal;
+        el.classList.remove("is-in");
+        el.style.transitionDelay = "";
+      });
+    };
+  }, [rootRef, enabled]);
 }
 
 function AboutView() {
@@ -4033,29 +4885,29 @@ function AboutView() {
   const bioWrapRef = useRef(null);
   const educationBoxRef = useRef(null);
   const educationContentRef = useRef(null);
+  const aboutPageRef = useRef(null);
+  const isMobile = useIsMobile();
   useFitColumnText(bioRef, bioWrapRef, {
     fillRatio: 0.68,
     maxPxCap: 88,
     maxPxRatio: 0.36,
     minMaxPx: 26,
+    enabled: !isMobile
   });
   useFitColumnText(educationContentRef, educationBoxRef, {
     minPx: 7,
     maxPxCap: 20,
     maxPxRatio: 0.125,
-    minMaxPx: 10
+    minMaxPx: 10,
+    enabled: !isMobile
   });
+  useAboutMobileReveal(aboutPageRef, isMobile);
 
-  useEffect(() => {
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => {
-      document.body.style.overflow = prev;
-    };
-  }, []);
+  // Desktop: single-viewport columns with internal scroll. Mobile: the page scrolls naturally.
+  useDesktopViewScrollLock();
 
   return (
-    <main className="about-page" style={{
+    <main ref={aboutPageRef} className="about-page" style={{
       boxSizing: "border-box",
       height: "calc(100vh - var(--site-header-h))",
       overflow: "hidden",
@@ -4080,7 +4932,7 @@ function AboutView() {
           <p ref={bioRef} className="about-view__bio">
             I&rsquo;m Franco, a Fraud Prevention Analyst.
             <br /><br />
-            I have studied AI, digitalization and how modern businesses are built, but also appreciate the importance of experience design in everything I do.
+            I have studied AI, digitalization and how modern businesses are built, but also appreciate the importance of experience design in everything&nbsp;I&nbsp;do.
             <br /><br />
             I also love learning a lot of new stuff.
           </p>
@@ -4144,16 +4996,37 @@ function LinkedInIcon() {
   );
 }
 
-function Footer() {
+function Footer({ current = null, onNavigate }) {
+  /* mobile only: a small site nav, since the landing has no header */
+  const isMobile = useIsMobile();
+  const showNav = isMobile && typeof onNavigate === "function";
   return (
-    <footer style={{
+    <footer className="site-footer" style={{
       padding: "40px var(--pad-x)", borderTop: "1px solid var(--line)",
       display: "flex", flexWrap: "wrap", gap: "16px",
       alignItems: "center", justifyContent: "space-between"
     }}>
+      {showNav &&
+        <nav className="site-footer__nav" aria-label="Site">
+          {NAV.map((item) => {
+            const active = current === item;
+            return (
+              <button
+                key={item}
+                type="button"
+                className={"site-footer__nav-link" + (active ? " is-active" : "")}
+                aria-current={active ? "page" : undefined}
+                onClick={() => active
+                  ? window.scrollTo({ top: 0, behavior: "smooth" })
+                  : onNavigate(item)}>
+                {NAV_LABELS[item] || item}
+              </button>);
+          })}
+        </nav>}
       <Mono>Franco Galluzzo</Mono>
       <div style={{ display: "flex", gap: "22px", flexWrap: "wrap", alignItems: "center" }}>
         <a
+          className="site-footer__link"
           href={LINKEDIN_PROFILE}
           target="_blank"
           rel="noopener noreferrer"
@@ -4176,10 +5049,22 @@ function Footer() {
 /* ============================================================
    APP
    ============================================================ */
+/* deep link #/project/<slug>: read before the first paint so the landing never flashes */
+const projectFromLocationHash = () => {
+  if (typeof window === "undefined") return null;
+  const h = window.location.hash || "";
+  if (!h.startsWith("#/project/")) return null;
+  let slug = h.slice("#/project/".length);
+  try { slug = decodeURIComponent(slug); } catch (e) {}
+  slug = slug.replace(/\/+$/, "");
+  return PROJECTS.find((p) => p.slug === slug) || null;
+};
+
 function App() {
   const [t, setTweak] = useTweaks(TWEAK_DEFAULTS);
   const [view, setView] = useState("Projects");
-  const [activeProject, setActiveProject] = useState(null);
+  const [activeProject, setActiveProject] = useState(projectFromLocationHash);
+  const isMobileFooter = useIsMobile(); /* About gets the footer below 1024px */
   const [cameraIndex, setCameraIndex] = useState(0);
   const [galleryByCamera, setGalleryByCamera] = useState(() =>
     Object.fromEntries(PHOTO_CAMERAS.map((c) => [c.id, c.images])));
@@ -4222,6 +5107,13 @@ function App() {
   // page-transition state: null when idle, otherwise { label, phase }
   const [transition, setTransition] = useState(null);
   const transitionBusy = useRef(false);
+  /* Optional landing spot for the next transition: a function returning the document Y to show
+     once the new view has rendered (used on mobile to come back to the opened project card). */
+  const landingScrollRef = useRef(null);
+  const restoreScrollYRef = useRef(null);
+  /* a popstate that arrived mid-transition is replayed once the transition ends */
+  const pendingPopRef = useRef(false);
+  const onPopRef = useRef(null);
 
   const runTransition = useCallback((label, apply, fontStyle) => {
     if (transitionBusy.current) return;
@@ -4231,9 +5123,17 @@ function App() {
       window.matchMedia &&
       window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
+    const getLandingY = landingScrollRef.current;
+    landingScrollRef.current = null;
+
     if (reduce) {
       apply();
       window.scrollTo({ top: 0, behavior: "auto" });
+      if (getLandingY) {
+        requestAnimationFrame(() => requestAnimationFrame(() => {
+          window.scrollTo({ top: Math.max(0, Math.round(getLandingY() || 0)), behavior: "auto" });
+        }));
+      }
       return;
     }
 
@@ -4250,11 +5150,26 @@ function App() {
       // always starts with the new page at the top, not the previous scroll offset.
       document.body.style.top = "0";
       window.scrollTo({ top: 0, behavior: "auto" });
+      if (getLandingY) {
+        // Still under the panel: once the new view has rendered, shift the (fixed) body so the
+        // reveal already shows the landing spot; the unlock below then scrolls there for real.
+        requestAnimationFrame(() => requestAnimationFrame(() => {
+          const y = Math.max(0, Math.round(getLandingY() || 0));
+          restoreScrollYRef.current = y;
+          if (document.body.style.position === "fixed") document.body.style.top = `-${y}px`;
+          else window.scrollTo({ top: y, behavior: "auto" });
+        }));
+      }
       setTransition({ label, phase: "reveal", fontStyle });
 
       setTimeout(() => {
         setTransition(null);
         transitionBusy.current = false;
+        if (pendingPopRef.current) {
+          pendingPopRef.current = false;
+          // let the unlock (body position/scroll restore) commit before replaying
+          setTimeout(() => onPopRef.current && onPopRef.current(), 30);
+        }
       }, REVEAL);
     }, COVER + HOLD);
   }, []);
@@ -4263,6 +5178,17 @@ function App() {
 
   const setViewAndTop = useCallback((v) => {
     if (v === view && !activeProject) return;
+    if (transitionBusy.current) return;
+    if (activeProject && (window.location.hash || "").startsWith("#/project/")) {
+      if (projectEntryPushed.current && window.history.state && window.history.state.project) {
+        // leave our own project entry first; the popstate handler performs the view change
+        pendingViewRef.current = v;
+        window.history.back();
+        return;
+      }
+      try { window.history.replaceState(null, "", window.location.pathname + window.location.search); } catch (e) {}
+      projectEntryPushed.current = false;
+    }
     runTransition(VIEW_LABELS[v] || v, () => {
       setActiveProject(null);
       setView(v);
@@ -4275,20 +5201,118 @@ function App() {
     sportaz: { fontFamily: '"Montserrat", system-ui, sans-serif', fontWeight: 700, fontStyle: "italic" },
   };
 
-  const openProject = useCallback((slug) => {
+  /* ---- Project history: #/project/<slug> entries so swipe-back / browser back close a project ---- */
+  const PROJECT_HASH = "#/project/";
+  const projectFromHash = projectFromLocationHash;
+  const activeProjectRef = useRef(activeProject);
+  activeProjectRef.current = activeProject;
+  const projectEntryPushed = useRef(false);
+  const pendingViewRef = useRef(null); /* header nav from a pushed project entry: view to show after Back */
+
+  const openProject = useCallback((slug, fromHistory = false) => {
     const project = PROJECTS.find((p) => p.slug === slug);
-    if (!project) return;
+    if (!project || transitionBusy.current) return;
+    if (project.detailHero) {
+      // warm the banner so it is decoded by the time the panel lifts
+      try {
+        const pre = new Image();
+        pre.decoding = "async";
+        pre.src = encodeAssetPath(window.matchMedia(MQ_MOBILE).matches ? projectWebSrc(project.detailHero) : project.detailHero);
+      } catch (e) {}
+    }
+    if (!fromHistory) {
+      try {
+        window.history.pushState({ project: slug }, "", PROJECT_HASH + slug);
+        projectEntryPushed.current = true;
+      } catch (e) {}
+    }
     runTransition(project.title, () => {
       setActiveProject(project);
       setView("Projects");
     }, PROJECT_FONTS[slug] || null);
   }, [runTransition]);
 
-  const closeProject = useCallback(() => {
+  /* the actual close (transition back home); on mobile land on the card that was open */
+  const closeProjectNow = useCallback(() => {
+    if (transitionBusy.current) return; // never leave a landing spot behind for another transition
+    const slug = activeProjectRef.current?.slug;
+    if (slug && window.matchMedia(MQ_MOBILE).matches) {
+      landingScrollRef.current = () => {
+        const card = document.querySelector(`#work .project-media-wrap[data-project="${slug}"]`);
+        const target = card?.closest("article") || card || document.getElementById("work");
+        if (!target) return 0;
+        const header = document.querySelector(".site-header");
+        const pos = header ? getComputedStyle(header).position : "";
+        const offset = (pos === "fixed" || pos === "sticky" ? header.offsetHeight : 0) + 24;
+        // offsetTop chain: unaffected by the in-view reveal transform still on the card
+        let top = 0;
+        for (let el = target; el; el = el.offsetParent) top += el.offsetTop;
+        return top - offset;
+      };
+    }
     runTransition("Home", () => {
       setActiveProject(null);
     });
   }, [runTransition]);
+
+  /* in-page back buttons: pop our own history entry so the stack stays consistent */
+  const closeProject = useCallback(() => {
+    if (transitionBusy.current) return;
+    if (projectEntryPushed.current && window.history.state && window.history.state.project) {
+      window.history.back(); // popstate closes the project
+      return;
+    }
+    if ((window.location.hash || "").startsWith(PROJECT_HASH)) {
+      try { window.history.replaceState(null, "", window.location.pathname + window.location.search); } catch (e) {}
+    }
+    closeProjectNow();
+  }, [closeProjectNow]);
+
+  /* popstate: only acts when the project in the URL differs from what is shown, so other
+     entries (e.g. the photo lightbox's pushState) pass through untouched. */
+  onPopRef.current = () => {
+    if (transitionBusy.current) {
+      pendingPopRef.current = true;
+      return;
+    }
+    const target = projectFromHash();
+    const current = activeProjectRef.current;
+    const pendingView = pendingViewRef.current;
+    if (pendingView && !target) {
+      pendingViewRef.current = null;
+      projectEntryPushed.current = false;
+      runTransition(VIEW_LABELS[pendingView] || pendingView, () => {
+        setActiveProject(null);
+        setView(pendingView);
+      });
+      return;
+    }
+    if (target) {
+      if (!current || current.slug !== target.slug) openProject(target.slug, true);
+      return;
+    }
+    if (current) {
+      projectEntryPushed.current = false;
+      closeProjectNow();
+    }
+  };
+
+  useEffect(() => {
+    const onPop = () => onPopRef.current && onPopRef.current();
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, []);
+
+  /* once: own the scroll position on Back (the transitions decide where to land),
+     and drop an unknown #/project/<x> deep link */
+  useEffect(() => {
+    try {
+      if ("scrollRestoration" in window.history) window.history.scrollRestoration = "manual";
+      if ((window.location.hash || "").startsWith(PROJECT_HASH) && !projectFromHash()) {
+        window.history.replaceState(null, "", window.location.pathname + window.location.search);
+      }
+    } catch (e) {}
+  }, []);
 
   const showHeader = view !== "Projects" || activeProject !== null;
   const isPageTransitioning = transition !== null;
@@ -4330,9 +5354,12 @@ function App() {
       body.style.left = prev.bodyLeft;
       body.style.right = prev.bodyRight;
       body.style.width = prev.bodyWidth;
+      // Mobile (< 1024px): About/Photography scroll as one natural page, so no body lock.
       body.style.overflow =
-        viewRef.current === "Photography" || viewRef.current === "About" ? "hidden" : "";
-      window.scrollTo({ top: 0, behavior: "auto" });
+        (viewRef.current === "Photography" || viewRef.current === "About") &&
+        !window.matchMedia(MQ_MOBILE).matches ? "hidden" : "";
+      window.scrollTo({ top: restoreScrollYRef.current || 0, behavior: "auto" });
+      restoreScrollYRef.current = null;
     };
   }, [isPageTransitioning]);
 
@@ -4403,7 +5430,8 @@ function App() {
         {view === "About" && <AboutView />}
       </div>
 
-      {view !== "Photography" && view !== "About" && <Footer />}
+      {view !== "Photography" && (view !== "About" || isMobileFooter) &&
+        <Footer current={activeProject ? null : view} onNavigate={setViewAndTop} />}
 
       {view === "Photography" &&
       <PhotoModeToggle photoPickMode={photoPickMode} setPhotoPickMode={setPhotoPickMode} />
@@ -5766,6 +6794,9 @@ styleEl.textContent = `
     .bike-game-overlay { transition-duration: 0.01s; }
   }
 `;
-document.head.appendChild(styleEl);
+/* Insert before the mobile stylesheets so css/mobile-*.css win at equal specificity. */
+const firstMobileSheet = document.querySelector('link[href^="css/mobile-"]');
+if (firstMobileSheet) document.head.insertBefore(styleEl, firstMobileSheet);
+else document.head.appendChild(styleEl);
 
 ReactDOM.createRoot(document.getElementById("root")).render(<App />);

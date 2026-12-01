@@ -11,7 +11,7 @@
   gtag('config', 'G-2KTRJHBWCK');
 </script>
 <meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
 <title>Franco Galluzzo</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32' fill='none'%3E%3Cpath d='M4 18C6.5 18 7.5 9 10.5 9C13.5 9 14.5 25 17.5 25C20.5 25 21.5 7 24.5 7C27 7 28 16 28 16' stroke='%23F59425' stroke-width='3.25' stroke-linecap='round' stroke-linejoin='round' fill='none'/%3E%3C/svg%3E" type="image/svg+xml" />
 <link rel="icon" href="favicon.svg?v=2" type="image/svg+xml" />
@@ -78,55 +78,14 @@
 
   #root { min-height: 100vh; }
 
-  /* Desktop-only: portfolio hidden below 1024px */
-  .desktop-only-notice {
-    display: none;
-    min-height: 100vh;
-    min-height: 100dvh;
-    padding: clamp(32px, 8vw, 48px);
-    align-items: center;
-    justify-content: center;
-    text-align: center;
-    background: var(--bg);
-  }
-  .desktop-only-notice__inner {
-    max-width: 28rem;
-  }
-  .desktop-only-notice__name {
-    margin: 0 0 1.25rem;
-    font-family: var(--font-display);
-    font-weight: 600;
-    font-size: clamp(1.35rem, 5vw, 1.65rem);
-    letter-spacing: -0.02em;
-  }
-  .desktop-only-notice__text {
-    margin: 0;
-    font-size: 1rem;
-    line-height: 1.55;
-    color: var(--ink-2);
-  }
-  .desktop-only-notice__accent {
-    display: block;
-    margin-top: 1.5rem;
-    font-family: var(--font-meta);
-    font-size: 0.72rem;
-    letter-spacing: var(--meta-tracking);
-    color: var(--ink-3);
-  }
-  @media (max-width: 1023px) {
-    #root { display: none !important; }
-    .desktop-only-notice { display: flex; }
-  }
 </style>
+<!-- Mobile / tablet layer (< 1024px). One file per area so they can be worked on independently. -->
+<link rel="stylesheet" href="css/mobile-shell.css?v=20261201" />
+<link rel="stylesheet" href="css/mobile-projects.css?v=20261201" />
+<link rel="stylesheet" href="css/mobile-photos.css?v=20261201" />
+<link rel="stylesheet" href="css/mobile-about.css?v=20261201" />
 </head>
 <body>
-<div class="desktop-only-notice" role="status" aria-live="polite">
-  <div class="desktop-only-notice__inner">
-    <p class="desktop-only-notice__name">Franco Galluzzo</p>
-    <p class="desktop-only-notice__text">This portfolio is designed for desktop. Please open it on a computer for the full experience.</p>
-    <span class="desktop-only-notice__accent">Desktop · 1024px and wider</span>
-  </div>
-</div>
 <div id="root"></div>
 
 <script src="https://unpkg.com/react@18.3.1/umd/react.development.js" integrity="sha384-hD6/rw4ppMLGNu3tX5cjIb+uRZ7UkRJ6BPkLpg4hAu/6onKUg4lLsHAs9EBPT82L" crossorigin="anonymous"></script>
@@ -134,6 +93,6 @@
 <script src="https://unpkg.com/@babel/standalone@7.29.0/babel.min.js" integrity="sha384-m08KidiNqLdpJqLq95G/LEi8Qvjl/xUYll3QILypMoQ65QorJ9Lvtp2RXYGBFj1y" crossorigin="anonymous"></script>
 
 <script type="text/babel" src="tweaks-panel.jsx?v=20260610"></script>
-<script type="text/babel" src="portfolio.jsx?v=20261126g"></script>
+<script type="text/babel" src="portfolio.jsx?v=20261201m"></script>
 </body>
 </html>

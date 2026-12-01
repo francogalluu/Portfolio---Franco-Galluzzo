@@ -3,7 +3,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "bake-photos": "node scripts/bake-photo-crops.mjs"
+    "bake-photos": "node scripts/bake-photo-crops.mjs",
+    "bake-projects": "node scripts/bake-project-web.mjs"
   },
   "devDependencies": {
     "sharp": "^0.34.2"
