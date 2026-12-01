@@ -1529,7 +1529,7 @@ function useProjectReveal(rootRef, enabled, deps = []) {
           io.unobserve(entry.target);
         }
       });
-    }, { rootMargin: "0px 0px -8% 0px", threshold: 0.12 });
+    }, { rootMargin: "0px 0px -6% 0px", threshold: 0 });
     items.forEach((el) => io.observe(el));
     return () => io.disconnect();
   }, [enabled, ...deps]);

@@ -156,6 +156,22 @@
     height: auto !important;
     min-height: 0 !important;
   }
+  /* one vertical rhythm for the poster: tagline → (L) → links → (M) → name */
+  .landing-hero__shell {
+    --m-hero-gap-l: clamp(36px, 5svh, 56px);
+    --m-hero-gap-m: clamp(24px, 3.4svh, 36px);
+    padding-top: calc(var(--m-safe-top) + clamp(28px, 4.6svh, 48px));
+    padding-bottom: var(--m-hero-gap-m);
+  }
+  .landing-top__nav {
+    margin-top: var(--m-hero-gap-l);
+    padding-top: 0;
+  }
+  /* close the link list so it reads as one group, separate from the name */
+  .landing-top__nav > div:last-child { border-bottom: 1px solid var(--line-soft); }
+  .landing-hero__name-fit { margin-top: var(--m-hero-gap-m); }
+  /* the section break after the name: the largest gap on the page, but the same on phone and tablet */
+  .landing-hero + main#work { padding-top: clamp(36px, 4.4svh, 48px) !important; }
 }
 
 /* phone / tablet landscape: links left, tagline right, name on one line (like desktop) */
