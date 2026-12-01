@@ -671,9 +671,6 @@ function BigLink({ label, onClick, cursor }) {
 function MiniLineGraph({ onGameStart }) {
   const svgRef  = useRef(null);
   const pathRef = useRef(null);
-  /* mobile: a faint full "track" under the travelling worm, drawn in once on load */
-  const trackRef = useRef(null);
-  const showTrack = useIsMobile();
   const [hovered, setHovered] = useState(false);
   const interactive = typeof onGameStart === "function";
 
@@ -720,22 +717,8 @@ function MiniLineGraph({ onGameStart }) {
       path.setAttribute("d", d);
 
       const len = Math.ceil(path.getTotalLength());
-      const track = trackRef.current;
-      if (track) {
-        track.setAttribute("d", d);
-        if (!track.dataset.drawn && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-          track.dataset.drawn = "1";
-          track.style.strokeDasharray = `${len}`;
-          track.animate(
-            [{ strokeDashoffset: len }, { strokeDashoffset: 0 }],
-            { duration: 1600, delay: 250, easing: "cubic-bezier(.45,0,.2,1)", fill: "backwards" }
-          );
-        } else if (track.dataset.drawn) {
-          track.style.strokeDasharray = `${len}`;
-        }
-      }
       /* fixed visible segment (~9% of path) — gap hides the rest so only one “worm” shows */
-      const seg = Math.max(6, Math.round(len * (track ? 0.16 : 0.095)));
+      const seg = Math.max(6, Math.round(len * 0.095));
       path.style.strokeDasharray = `${seg} ${len - seg}`;
 
       if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
@@ -765,31 +748,20 @@ function MiniLineGraph({ onGameStart }) {
       ro.disconnect();
       if (currentAnim) currentAnim.cancel();
     };
-  }, [showTrack]);
+  }, []);
 
   const svg = (
     <svg
       ref={svgRef}
       width="100%" height="100%"
       aria-hidden="true"
-      style={showTrack ? { display: "block", overflow: "visible" } : { display: "block" }}
+      style={{ display: "block" }}
     >
-      {showTrack &&
-        <path
-          ref={trackRef}
-          className="mini-line-graph__track"
-          fill="none"
-          stroke="var(--accent)"
-          strokeOpacity={0.34}
-          strokeWidth={2}
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />}
       <path
         ref={pathRef}
         fill="none"
         stroke="var(--accent)"
-        strokeWidth={showTrack ? 4.5 : 3.5}
+        strokeWidth={3.5}
         strokeLinecap="round"
         strokeLinejoin="round"
       />
@@ -1477,9 +1449,12 @@ function LandingHero({ setView }) {
             alignSelf: "start",
             minWidth: 0
           }}>
+            {/* the line graph is desktop-only: the mobile landing is type-only */}
+            {!isMobile &&
             <div ref={graphRef} className="landing-top__graph" style={{ minHeight: 0 }}>
               <MiniLineGraph />
             </div>
+            }
 
             <p className="landing-top__tagline-headline" style={{
               margin: 0,

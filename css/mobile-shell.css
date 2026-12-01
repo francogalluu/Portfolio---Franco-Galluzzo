@@ -62,7 +62,7 @@
     flex-direction: column;
   }
 
-  /* top block: graph + tagline  /  big stacked links */
+  /* top block: tagline on top  /  big stacked links + name anchored to the bottom (no graph on mobile) */
   .landing-top {
     flex: 1;
     min-height: 0;
@@ -70,30 +70,20 @@
     flex-direction: column;
     row-gap: 0 !important;
   }
-  /* side column dissolves so its parts can be re-ordered: tagline, flexible graph, links */
+  /* side column dissolves so its parts can be re-ordered: tagline, links */
   .landing-top__side { display: contents !important; }
   .landing-top__tagline-headline { order: 1; }
   .landing-top__tagline-body { order: 2; margin-top: clamp(10px, 1.6svh, 16px) !important; }
-  .landing-top__graph {
-    order: 3;
-    flex: 1 1 0;
-    width: 100%;
-    min-height: 44px;
-    max-height: 32svh;
-    /* any leftover space sits above the chart; it keeps a fixed 24px to the first hairline */
-    margin: auto 0 0;
-    padding-top: clamp(16px, 3svh, 32px);
-    box-sizing: content-box;
-  }
   .landing-top__tagline-headline {
-    font-size: clamp(1.45rem, 6.4vw, 2.1rem) !important;
-    line-height: 1.18 !important;
-    letter-spacing: -0.02em !important;
+    /* larger now that the graph is gone, so the top of the poster carries its weight */
+    font-size: clamp(1.6rem, 8.4vw, 2.3rem) !important;
+    line-height: 1.12 !important;
+    letter-spacing: -0.025em !important;
     min-height: 0;
     max-width: 18ch !important;
   }
   .landing-top__tagline-body {
-    font-size: clamp(1.02rem, 4.3vw, 1.3rem) !important;
+    font-size: clamp(1.08rem, 4.8vw, 1.4rem) !important;
     line-height: 1.42 !important;
     color: var(--ink-2);
     max-width: 26ch !important;
@@ -101,7 +91,8 @@
 
   .landing-top__nav {
     order: 4;
-    margin-top: 0;
+    /* the free space of the poster sits between the tagline and the links */
+    margin-top: auto;
     padding-top: 24px;
     align-self: stretch !important;
     gap: 0 !important;
@@ -177,7 +168,6 @@
     grid-row: 1 !important;
     align-self: start !important;
   }
-  .landing-top__graph { order: 0; flex: none; max-height: none; margin: 0; padding: 0; box-sizing: border-box; }
   .landing-top__tagline-body { margin-top: 0 !important; }
   .landing-top__nav {
     grid-column: 1 !important;
@@ -193,15 +183,13 @@
     justify-content: flex-start;
     gap: 0.28em;
   }
-  .landing-top__graph { height: clamp(36px, 12svh, 84px); }
   .landing-top__tagline-headline { font-size: clamp(1.15rem, 2.8vw, 1.8rem) !important; }
   .landing-top__tagline-body { font-size: clamp(0.95rem, 2.1vw, 1.3rem) !important; }
 }
-/* tablet portrait: bigger type carries the height; the chart stays a measured band */
+/* tablet portrait: bigger type carries the height */
 @media (min-width: 768px) and (max-width: 1023px) and (orientation: portrait) {
   .landing-top__tagline-headline { font-size: clamp(2.4rem, 5.4vw, 3.2rem) !important; max-width: 20ch !important; }
   .landing-top__tagline-body { font-size: clamp(1.35rem, 2.9vw, 1.7rem) !important; margin-top: 20px !important; }
-  .landing-top__graph { max-height: 18svh; }
   .landing-top__nav .big-link { font-size: min(13.6vw, 8.6svh) !important; }
 }
 @media (max-width: 1023px) and (orientation: landscape) and (max-height: 500px) {
@@ -211,7 +199,6 @@
 
 /* staggered entrance + one-off weight wave across the name (mobile only) */
 @media (max-width: 1023px) and (prefers-reduced-motion: no-preference) {
-  .landing-top__graph            { animation: mShellFade .9s var(--m-ease) .1s backwards; }
   .landing-top__tagline-headline { animation: mShellRise .8s var(--m-ease) .18s backwards; }
   .landing-top__tagline-body     { animation: mShellRise .8s var(--m-ease) .28s backwards; }
   .landing-top__projects         { animation: mShellRise .8s var(--m-ease) .38s backwards; }
@@ -223,7 +210,6 @@
       mShellWeightWave 1.1s ease-in-out calc(1.45s + var(--i, 0) * 65ms);
   }
 }
-@keyframes mShellFade { from { opacity: 0; } to { opacity: 1; } }
 @keyframes mShellRise {
   from { opacity: 0; transform: translateY(22px); }
   to   { opacity: 1; transform: none; }
