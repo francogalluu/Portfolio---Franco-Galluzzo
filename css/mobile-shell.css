@@ -91,8 +91,8 @@
 
   .landing-top__nav {
     order: 4;
-    /* the free space of the poster sits between the tagline and the links */
-    margin-top: auto;
+    /* a fixed breath between the tagline and the links (portrait sizes the hero to its content) */
+    margin-top: clamp(40px, 7svh, 72px);
     padding-top: 24px;
     align-self: stretch !important;
     gap: 0 !important;
@@ -146,6 +146,15 @@
     display: block;
     height: 0;
     overflow: hidden;
+  }
+}
+
+/* portrait: no full-screen poster — the hero hugs its content so there is no empty middle,
+   and the Featured Projects heading peeks in below */
+@media (max-width: 1023px) and (orientation: portrait) {
+  .landing-hero {
+    height: auto !important;
+    min-height: 0 !important;
   }
 }
 
