@@ -1353,6 +1353,135 @@ function BikeGame({ running, onClose }) {
   );
 }
 
+/* ============================================================
+   LANDING BACKGROUND — reactive dot grid
+   A faint grid of dots behind the landing hero. Near the cursor the dots move
+   away, grow and turn the accent colour; a click/tap sends a ripple. Dots
+   "breathe" very slightly. Batched into a few fills per frame (~0.5 ms), paused
+   while the hero is off screen or the tab is hidden; static under reduced motion.
+   ============================================================ */
+function DotGridBackground() {
+  const canvasRef = useRef(null);
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    const host = canvas && canvas.parentElement;
+    if (!canvas || !host) return;
+    const ctx = canvas.getContext("2d");
+    const reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const SPACING = 24, RADIUS = 150, TAU = Math.PI * 2;
+    const BREATHE_LEVELS = 4, ACCENT_LEVELS = 6;
+    let W = 0, H = 0, raf = 0, visible = true, frameCount = 0;
+    let accent = [245, 148, 37];
+    const mouse = { x: -9999, y: -9999, sx: -9999, sy: -9999, inside: false };
+    const ripples = [];
+
+    const readAccent = () => {
+      const v = getComputedStyle(document.documentElement).getPropertyValue("--accent").trim();
+      const m = /^#?([0-9a-f]{6})$/i.exec(v);
+      if (m) { const n = parseInt(m[1], 16); accent = [(n >> 16) & 255, (n >> 8) & 255, n & 255]; }
+    };
+
+    const draw = (t) => {
+      ctx.clearRect(0, 0, W, H);
+      const now = performance.now();
+      for (let i = ripples.length - 1; i >= 0; i--) if (now - ripples[i].t > 1600) ripples.splice(i, 1);
+      const base = Array.from({ length: BREATHE_LEVELS }, () => new Path2D());
+      const hot = Array.from({ length: ACCENT_LEVELS }, () => new Path2D());
+      const mx = mouse.sx, my = mouse.sy;
+      for (let y = SPACING / 2; y < H + SPACING; y += SPACING) {
+        for (let x = SPACING / 2; x < W + SPACING; x += SPACING) {
+          const dx = x - mx, dy = y - my, d = Math.hypot(dx, dy);
+          let px = x, py = y, k = 0;
+          if (d < RADIUS) { k = (1 - d / RADIUS) ** 2; const f = k * 16 / (d || 1); px += dx * f; py += dy * f; }
+          for (const c of ripples) {
+            const age = (now - c.t) / 1000, ring = age * 520;
+            const cdx = x - c.x, cdy = y - c.y, cd = Math.hypot(cdx, cdy);
+            const w = Math.exp(-((cd - ring) ** 2) / 1800) * (1 - age / 1.6);
+            if (w > 0.01) { px += cdx / (cd || 1) * w * 10; py += cdy / (cd || 1) * w * 10; k = Math.max(k, w * 0.9); }
+          }
+          const r = 1 + k * 1.6;
+          let path;
+          if (k > 0.02) path = hot[Math.min(ACCENT_LEVELS - 1, Math.floor(k * ACCENT_LEVELS))];
+          else {
+            const breathe = reduce ? 0.5 : 0.5 + 0.5 * Math.sin(t * 0.0006 + x * 0.01 + y * 0.013);
+            path = base[Math.min(BREATHE_LEVELS - 1, Math.floor(breathe * BREATHE_LEVELS))];
+          }
+          path.moveTo(px + r, py);
+          path.arc(px, py, r, 0, TAU);
+        }
+      }
+      for (let i = 0; i < BREATHE_LEVELS; i++) {
+        ctx.fillStyle = `rgba(0,0,0,${0.13 + 0.05 * (i + 0.5) / BREATHE_LEVELS})`;
+        ctx.fill(base[i]);
+      }
+      const [r0, g0, b0] = accent;
+      for (let i = 0; i < ACCENT_LEVELS; i++) {
+        ctx.fillStyle = `rgba(${r0},${g0},${b0},${0.25 + 0.75 * (i + 0.5) / ACCENT_LEVELS})`;
+        ctx.fill(hot[i]);
+      }
+    };
+
+    const tick = (t) => {
+      raf = 0;
+      if (!visible || document.hidden) return;
+      if (mouse.inside) { mouse.sx += (mouse.x - mouse.sx) * 0.18; mouse.sy += (mouse.y - mouse.sy) * 0.18; }
+      else { mouse.sx = mouse.sy = -9999; }
+      if ((frameCount++ & 63) === 0) readAccent();
+      draw(t);
+      raf = requestAnimationFrame(tick);
+    };
+    const start = () => { if (!reduce && !raf && visible && !document.hidden) raf = requestAnimationFrame(tick); };
+
+    const resize = () => {
+      const rect = host.getBoundingClientRect();
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      W = rect.width; H = rect.height;
+      canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      readAccent();
+      draw(performance.now());
+    };
+
+    const localPoint = (e) => {
+      const r = canvas.getBoundingClientRect();
+      return { x: e.clientX - r.left, y: e.clientY - r.top, inside: e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom };
+    };
+    const onMove = (e) => {
+      const p = localPoint(e);
+      if (p.inside && !mouse.inside) { mouse.sx = p.x; mouse.sy = p.y; }
+      mouse.x = p.x; mouse.y = p.y; mouse.inside = p.inside && e.pointerType !== "touch";
+    };
+    const onDown = (e) => {
+      const p = localPoint(e);
+      if (!p.inside) return;
+      ripples.push({ x: p.x, y: p.y, t: performance.now() });
+      start();
+    };
+    const onOut = (e) => { if (!e.relatedTarget) mouse.inside = false; };
+    const onVisibility = () => start();
+
+    resize();
+    const ro = new ResizeObserver(resize);
+    ro.observe(host);
+    const io = new IntersectionObserver(([entry]) => { visible = entry.isIntersecting; start(); });
+    io.observe(host);
+    window.addEventListener("pointermove", onMove, { passive: true });
+    window.addEventListener("pointerdown", onDown, { passive: true });
+    document.addEventListener("mouseout", onOut);
+    document.addEventListener("visibilitychange", onVisibility);
+    start();
+    return () => {
+      if (raf) cancelAnimationFrame(raf);
+      ro.disconnect(); io.disconnect();
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerdown", onDown);
+      document.removeEventListener("mouseout", onOut);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, []);
+  return <canvas ref={canvasRef} className="landing-dotgrid" aria-hidden="true" />;
+}
+
 function LandingHero({ setView }) {
   const shellRef = useRef(null);
   const nameRef = useRef(null);
@@ -1407,6 +1536,7 @@ function LandingHero({ setView }) {
       display: "flex", flexDirection: "column",
       position: "relative", overflow: "hidden"
     }}>
+      <DotGridBackground />
       {!isTouch && <NavCursor />}
       <div ref={shellRef} className="landing-hero__shell">
         <div className="landing-hero__inner">
@@ -5824,7 +5954,18 @@ styleEl.textContent = `
     user-select: none;
   }
 
+  /* reactive dot grid behind the landing (DotGridBackground); the shell is positioned
+     so the hero content always paints above the canvas */
+  .landing-dotgrid {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    display: block;
+    pointer-events: none;
+  }
   .landing-hero__shell {
+    position: relative;
     width: 100%;
     max-width: 100%;
     min-width: 0;
