@@ -3485,9 +3485,9 @@ function buildMobilePhotoRows(groups, twoUp) {
   return rows;
 }
 
-function PhotoMobileFrame({ photo, edits, number, onOpen }) {
+function PhotoMobileFrame({ photo, edits, number, onOpen, arOverride }) {
   const e = effectivePhotoEdit(photo, edits);
-  const ar = Number(e.ar) || 1.5;
+  const ar = arOverride ?? (Number(e.ar) || 1.5);
   const isD90 = isFramedPhotoSrc(photo.src);
   const zoom = e.zoom ?? 1;
   return (
@@ -3566,6 +3566,8 @@ function PhotoMobileGallery({ groups, photoEdits, galleryVars, cameraIndex, onCa
         {rows.length === 0 && <p className="photo-m__empty"><Mono>Photos coming soon</Mono></p>}
         {rows.map((row) => {
           const sum = row.photos.reduce((s, p) => s + (Number(effectivePhotoEdit(p, photoEdits?.[p.src]).ar) || 1.5), 0);
+          /* two-up rows: both frames share the average ratio, so the pair is equally wide and the row keeps its height */
+          const pairAr = row.photos.length === 2 ? sum / 2 : undefined;
           return (
             <div
               key={row.key}
@@ -3578,6 +3580,7 @@ function PhotoMobileGallery({ groups, photoEdits, galleryVars, cameraIndex, onCa
                   edits={photoEdits?.[p.src]}
                   number={numberOf.get(p.src)}
                   onOpen={openLightbox}
+                  arOverride={pairAr}
                 />
               ))}
             </div>
