@@ -2614,10 +2614,28 @@ const D90_ASPECTS = {
   "Images_d90/DSC_0531-edit.jpg": 1.386,
 };
 
+/* Kodak PIXPRO selection from tools/kodak-picker (all originals 4:3) */
+const KODAK_IMAGES = [
+  "Images_kodak/100_0009.jpg",
+  "Images_kodak/100_0017.jpg",
+  "Images_kodak/100_0102.jpg",
+  "Images_kodak/100_0023.jpg",
+  "Images_kodak/100_0027.jpg",
+  "Images_kodak/100_0110.jpg",
+  "Images_kodak/100_0109.jpg",
+  "Images_kodak/100_0143.jpg",
+  "Images_kodak/100_0122.jpg",
+  "Images_kodak/100_0092.jpg",
+  "Images_kodak/100_0156.jpg",
+  "Images_kodak/100_0162.jpg",
+];
+const KODAK_ASPECTS = Object.fromEntries(KODAK_IMAGES.map((src) => [src, 1.333]));
+
 const PHOTO_CAMERAS = [
   { id: "sony", src: "assets/sony-cybershot-camera.png", label: "Sony Cyber-shot DSC-W320", images: CAMARITA_IMAGES },
   /* flow: the layout follows each photo's own size (PHOTO_EDITS[src].size), so moving a photo keeps its size */
-  { id: "nikon", src: "assets/nikon-d90-camera.png", label: "Nikon D90", images: D90_IMAGES, flow: true, aspects: D90_ASPECTS }
+  { id: "nikon", src: "assets/nikon-d90-camera.png", label: "Nikon D90", images: D90_IMAGES, flow: true, aspects: D90_ASPECTS },
+  { id: "kodak", src: "assets/kodak-pixpro-camera.png", label: "Kodak PIXPRO", images: KODAK_IMAGES, flow: true, aspects: KODAK_ASPECTS }
 ];
 const PHOTO_NAV = PHOTO_CAMERAS.map((c) => c.label);
 
@@ -2852,6 +2870,17 @@ const PHOTO_EDITS = {
   "Images_d90/DSC_0675.jpg": { size: "full" },
   "Images_d90/DSC_0774.jpg": { size: "full" },
   "Images_d90/DSC_0434.jpg": { size: "full" },
+  "Images_kodak/100_0009.jpg": { ar: 1.38 },
+  "Images_kodak/100_0017.jpg": { ar: 1.38 },
+  "Images_kodak/100_0102.jpg": { size: "full" },
+  "Images_kodak/100_0023.jpg": { ar: 1.5 },
+  "Images_kodak/100_0027.jpg": { ar: 1.5 },
+  "Images_kodak/100_0110.jpg": { posX: 83 },
+  "Images_kodak/100_0109.jpg": { ar: 1.5 },
+  "Images_kodak/100_0143.jpg": { size: "full", posX: 0 },
+  "Images_kodak/100_0122.jpg": { ar: 1.5 },
+  "Images_kodak/100_0092.jpg": { ar: 1.5 },
+  "Images_kodak/100_0156.jpg": { ar: 1.5 },
 };
 
 const PHOTO_GALLERY_STYLE_DEFAULTS = {
@@ -2896,8 +2925,13 @@ function buildClampHeight({ min, vh, max }) {
   return `clamp(${Math.round(min)}px, ${vh}vh, ${Math.round(max)}px)`;
 }
 
+/* D90 and Kodak photos are served as-is (no web/ copies) and honour the editor framing */
+function isFramedPhotoSrc(src) {
+  return src.startsWith("Images_d90/") || src.startsWith("Images_kodak/");
+}
+
 function photoWebSrc(src) {
-  if (src.startsWith("Images_d90/")) return src;
+  if (isFramedPhotoSrc(src)) return src;
   return `Images_camarita/web/${src.split("/").pop()}`;
 }
 
@@ -2962,7 +2996,7 @@ function PhotoGalleryFrame({ photo, colLength, runtimeEdits }) {
             e.currentTarget.src = photo.src;
           }
         }}
-        style={photo.src.startsWith("Images_d90/") ? (() => {
+        style={isFramedPhotoSrc(photo.src) ? (() => {
           const e = effectivePhotoEdit(photo, null);
           const zoom = e.zoom ?? 1;
           return {
@@ -3453,7 +3487,7 @@ function buildMobilePhotoRows(groups, twoUp) {
 function PhotoMobileFrame({ photo, edits, number, onOpen }) {
   const e = effectivePhotoEdit(photo, edits);
   const ar = Number(e.ar) || 1.5;
-  const isD90 = photo.src.startsWith("Images_d90/");
+  const isD90 = isFramedPhotoSrc(photo.src);
   const zoom = e.zoom ?? 1;
   return (
     <button
