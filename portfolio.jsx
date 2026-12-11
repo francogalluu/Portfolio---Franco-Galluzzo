@@ -2875,12 +2875,13 @@ const PHOTO_EDITS = {
   "Images_kodak/100_0102.jpg": { size: "full" },
   "Images_kodak/100_0023.jpg": { ar: 1.5 },
   "Images_kodak/100_0027.jpg": { ar: 1.5 },
-  "Images_kodak/100_0110.jpg": { posX: 83 },
+  "Images_kodak/100_0110.jpg": { ar: 1.5, posX: 83 }, // same width as 100_0109 stacked below it
   "Images_kodak/100_0109.jpg": { ar: 1.5 },
   "Images_kodak/100_0143.jpg": { size: "full", posX: 0 },
   "Images_kodak/100_0122.jpg": { ar: 1.5 },
   "Images_kodak/100_0092.jpg": { ar: 1.5 },
   "Images_kodak/100_0156.jpg": { ar: 1.5 },
+  "Images_kodak/100_0162.jpg": { ar: 1.5 }, // same width as 100_0156 stacked above it
 };
 
 const PHOTO_GALLERY_STYLE_DEFAULTS = {
